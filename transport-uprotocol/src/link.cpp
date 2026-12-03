@@ -3,9 +3,7 @@
 #include <chrono>
 #include <cstring>
 
-extern "C" {
 #include <zenoh-pico.h>
-}
 
 namespace transport_uprotocol {
 namespace {
@@ -47,17 +45,19 @@ bool ZenohLink::Open() {
     return false;
   }
   session_ = session;
+  auto& sref = *static_cast<z_owned_session_t*>(session_);
 
   z_view_keyexpr_t ke;
   z_view_keyexpr_from_str(&ke, kKeyExpr);
   auto* sub = new z_owned_subscriber_t();
   z_owned_closure_sample_t callback;
   z_closure(&callback, SampleCallback, nullptr, this);
-  if (z_declare_subscriber(z_loan(*session_), sub, z_loan(ke), z_move(callback), nullptr) < 0) {
+  if (z_declare_subscriber(z_loan(sref), sub, z_loan(ke), z_move(callback), nullptr) < 0) {
     delete sub;
     return false;
   }
   sub_ = sub;
+  (void)sref;
 
   stop_.store(false);
   hello_thread_ = std::thread([this] { HelloLoop(); });
@@ -68,13 +68,15 @@ void ZenohLink::Close() {
   stop_.store(true);
   if (hello_thread_.joinable()) hello_thread_.join();
   if (sub_) {
-    z_drop(z_move(*sub_));
-    delete sub_;
+    auto* s = static_cast<z_owned_subscriber_t*>(sub_);
+    z_drop(z_move(*s));
+    delete s;
     sub_ = nullptr;
   }
   if (session_) {
-    z_drop(z_move(*session_));
-    delete session_;
+    auto* s = static_cast<z_owned_session_t*>(session_);
+    z_drop(z_move(*s));
+    delete s;
     session_ = nullptr;
   }
 }
@@ -87,7 +89,7 @@ void ZenohLink::HelloLoop() {
 }
 
 bool ZenohLink::SendFrame(uint8_t kind, const uint8_t* data, size_t len) {
-  if (!session_ || z_session_is_closed(z_loan(*session_))) return false;
+  if (!session_ || z_session_is_closed(z_loan(*static_cast<z_owned_session_t*>(session_)))) return false;
   std::vector<uint8_t> frame;
   frame.reserve(len + 1);
   frame.push_back(kind);
@@ -97,7 +99,7 @@ bool ZenohLink::SendFrame(uint8_t kind, const uint8_t* data, size_t len) {
   z_view_keyexpr_t ke;
   z_view_keyexpr_from_str(&ke, kKeyExpr);
   std::lock_guard<std::mutex> lk(put_mu_);
-  return z_put(z_loan(*session_), z_loan(ke), z_move(payload), nullptr) >= 0;
+  return z_put(z_loan(*static_cast<z_owned_session_t*>(session_)), z_loan(ke), z_move(payload), nullptr) >= 0;
 }
 
 bool ZenohLink::SendRaw(const uint8_t* data, size_t len) {

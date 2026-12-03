@@ -19,9 +19,9 @@ message WireMessageMsg {
   string sink = 4;
   uint64 correlation_id = 5;
   string signal_path = 6;
-  bool has_value = 7;
+  bool value_present = 7;
   SignalValueMsg value = 8;
-  bool has_target = 9;
+  bool target_present = 9;
   SignalValueMsg target = 10;
   bool accepted = 11;
   int32 result_code = 12;  // ResultCode enum

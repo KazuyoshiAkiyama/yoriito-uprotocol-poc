@@ -37,9 +37,9 @@ class ProtobufCodec : public ICodec {
     m.set_sink(msg.sink);
     m.set_correlation_id(msg.correlation_id);
     m.set_signal_path(msg.signal_path);
-    m.set_has_value(msg.has_value);
+    m.set_value_present(msg.has_value);
     if (msg.has_value) ToProto(msg.value, m.mutable_value());
-    m.set_has_target(msg.has_target);
+    m.set_target_present(msg.has_target);
     if (msg.has_target) ToProto(msg.target, m.mutable_target());
     m.set_accepted(msg.accepted);
     m.set_result_code(static_cast<int32_t>(msg.result_code));
@@ -60,9 +60,9 @@ class ProtobufCodec : public ICodec {
     out.sink = m.sink();
     out.correlation_id = m.correlation_id();
     out.signal_path = m.signal_path();
-    out.has_value = m.has_value();
+    out.has_value = m.value_present();
     if (m.has_value()) out.value = FromProto(m.value());
-    out.has_target = m.has_target();
+    out.has_target = m.target_present();
     if (m.has_target()) out.target = FromProto(m.target());
     out.accepted = m.accepted();
     out.result_code = static_cast<ResultCode>(m.result_code());

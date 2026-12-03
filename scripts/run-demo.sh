@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Bring up the whole PoC on localhost: plant + routers + zone ECUs, then run
 # the hpc-app scenario. With --check, assertions are verified and the exit
 # code reflects them (used by ctest); without it, logs are tailed at the end.

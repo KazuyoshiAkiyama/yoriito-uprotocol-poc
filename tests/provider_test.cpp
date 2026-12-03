@@ -72,11 +72,13 @@ int main() {
   r = client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(60.0));
   CHECK(!r.accepted && r.code == ResultCode::EpbEngaged);
   pt_pal.SetVehicle({"D", false, 0.0});
+  Sleep(300);  // provider polls plant state at 100 ms; let it observe the change
   r = client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(60.0));
   CHECK(r.accepted);
 
   // Gear change while moving -> UNSAFE_STATE.
   pt_pal.SetVehicle({"D", false, 40.0});
+  Sleep(300);
   r = client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("R"));
   CHECK(!r.accepted && r.code == ResultCode::UnsafeState);
   pt_pal.SetVehicle({"D", false, 0.0});

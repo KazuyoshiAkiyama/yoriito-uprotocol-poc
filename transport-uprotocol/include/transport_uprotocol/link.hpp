@@ -22,9 +22,6 @@
 
 #include "transport_uprotocol/config.hpp"
 
-struct z_owned_session_s;
-struct z_owned_subscriber_s;
-
 namespace transport_uprotocol {
 
 class ZenohLink {
@@ -53,8 +50,8 @@ class ZenohLink {
 
   LinkConfig cfg_;
   RawHandler handler_;
-  z_owned_session_s* session_ = nullptr;
-  z_owned_subscriber_s* sub_ = nullptr;
+  void* session_ = nullptr;  // z_owned_session_t (opaque; zenoh types stay in the .cpp)
+  void* sub_ = nullptr;      // z_owned_subscriber_t
   std::atomic<bool> peer_seen_{false};
   std::atomic<bool> stop_{false};
   std::thread hello_thread_;
