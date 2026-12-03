@@ -1,5 +1,8 @@
 #include "transport_uprotocol/node_transport.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
 #include <chrono>
 #include <thread>
 
@@ -49,9 +52,16 @@ bool NodeTransport::Send(const tp::WireMessage& msg) {
   return it->second->SendRaw(buf.data(), buf.size());
 }
 
-void NodeTransport::OnLinkData(const std::string& /*link_name*/, const uint8_t* data, size_t len) {
+void NodeTransport::OnLinkData(const std::string& link_name, const uint8_t* data, size_t len) {
   tp::WireMessage msg;
-  if (!codec_->Decode(data, len, msg)) return;
+  if (!codec_->Decode(data, len, msg)) {
+    if (std::getenv("POC_TRACE")) std::fprintf(stderr, "[trace] %s: decode FAILED on link %s (%zu bytes)\n", cfg_.node_name.c_str(), link_name.c_str(), len);
+    return;
+  }
+  if (std::getenv("POC_TRACE"))
+    std::fprintf(stderr, "[trace] %s: recv type=%d method=%d path=%s sink=%s corr=%llu on link %s\n",
+                 cfg_.node_name.c_str(), (int)msg.type, (int)msg.method, msg.signal_path.c_str(),
+                 msg.sink.c_str(), (unsigned long long)msg.correlation_id, link_name.c_str());
   if (handler_) handler_(msg);
 }
 
@@ -87,7 +97,14 @@ bool Router::Forward(const std::string& link_name, const tp::WireMessage& msg) {
 
 void Router::OnLinkData(const std::string& link_name, const uint8_t* data, size_t len) {
   tp::WireMessage msg;
-  if (!codec_->Decode(data, len, msg)) return;
+  if (!codec_->Decode(data, len, msg)) {
+    if (std::getenv("POC_TRACE")) std::fprintf(stderr, "[trace] router %s: decode FAILED on link %s\n", cfg_.node_name.c_str(), link_name.c_str());
+    return;
+  }
+  if (std::getenv("POC_TRACE"))
+    std::fprintf(stderr, "[trace] router %s: recv type=%d method=%d path=%s sink=%s corr=%llu on link %s\n",
+                 cfg_.node_name.c_str(), (int)msg.type, (int)msg.method, msg.signal_path.c_str(),
+                 msg.sink.c_str(), (unsigned long long)msg.correlation_id, link_name.c_str());
 
   // Learn / forget publish interest from transiting subscription RPCs.
   if (msg.type == tp::MsgType::RpcRequest && msg.method == tp::Method::SubscribeCurrent) {
