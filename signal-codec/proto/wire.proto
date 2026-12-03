@@ -1,0 +1,33 @@
+syntax = "proto3";
+package poc.wire;
+
+// Wire envelope for the uProtocol-style messages carried by the Transport
+// Port. This is the default (protobuf) form of transport_port::WireMessage;
+// MessagePack and JSON codecs encode the same logical fields.
+message SignalValueMsg {
+  int32 type = 1;  // 0=Bool 1=Int 2=Double 3=Text
+  bool b = 2;
+  int64 i = 3;
+  double d = 4;
+  string s = 5;
+}
+
+message WireMessageMsg {
+  int32 type = 1;          // 0=RpcRequest 1=RpcResponse 2=Publish
+  int32 method = 2;        // Method enum
+  string source = 3;
+  string sink = 4;
+  uint64 correlation_id = 5;
+  string signal_path = 6;
+  bool has_value = 7;
+  SignalValueMsg value = 8;
+  bool has_target = 9;
+  SignalValueMsg target = 10;
+  bool accepted = 11;
+  int32 result_code = 12;  // ResultCode enum
+  string reason = 13;
+  int32 availability = 14; // Availability enum
+  int32 quality = 15;      // Quality enum
+  uint64 sequence = 16;
+  int64 timestamp_ms = 17;
+}

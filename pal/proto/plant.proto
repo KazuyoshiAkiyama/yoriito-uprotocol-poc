@@ -1,0 +1,49 @@
+syntax = "proto3";
+package poc.plant;
+
+// Device channel between a zone ECU's PAL and the vehicle plant
+// (vehicle-plant). This is the ECU-local boundary: in a real vehicle this
+// would be the in-ECU bus / sensor-actuator wiring harness; in the PoC it is
+// a localhost TCP stream of length-prefixed PlantFrame messages
+// (4-byte big-endian length + protobuf payload).
+//
+// Drive: ECU -> plant, actuator drive values by plant-local device key.
+// State: plant -> ECU, measured physical state by device key plus a
+// vehicle-level summary used for state-dependent validation. The ECU's
+// Current values come ONLY from State reports, never from ECU-side guesses.
+message Scalar {
+  int32 type = 1;  // signal_api::ValueType
+  bool b = 2;
+  int64 i = 3;
+  double d = 4;
+  string s = 5;
+}
+
+message Entry {
+  string key = 1;
+  Scalar value = 2;
+}
+
+message Drive {
+  string zone = 1;
+  repeated Entry entries = 2;
+}
+
+message VehicleState {
+  string gear = 1;          // engaged gear: P / R / N / D
+  bool epb_engaged = 2;
+  double speed_kmh = 3;
+}
+
+message State {
+  string zone = 1;
+  repeated Entry values = 2;
+  VehicleState vehicle = 3;
+}
+
+message Frame {
+  oneof body {
+    Drive drive = 1;
+    State state = 2;
+  }
+}
