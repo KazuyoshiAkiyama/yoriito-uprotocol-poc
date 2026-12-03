@@ -1,0 +1,302 @@
+// Signal GUI — application-side HMI for the vehicle-signal PoC.
+// Uses ONLY the Signal API from C++ (see src/main.cpp); this file is pure UI.
+import { Button, Slider, ScrollView } from "std-widgets.slint";
+
+export struct SignalRow {
+    name: string,
+    path: string,
+    current: string,
+    target: string,
+    availability: string,
+    quality: string,
+    owner: string,
+}
+
+component SectionTitle inherits Text {
+    font-size: 13px;
+    font-weight: 700;
+    color: #8b949e;
+}
+
+component CtrlButton inherits Button {
+    colorize-icon: false;
+}
+
+export component AppWindow inherits Window {
+    title: "Signal GUI — Vehicle Signal PoC";
+    preferred-width: 1340px;
+    preferred-height: 880px;
+    min-width: 1100px;
+    min-height: 720px;
+    background: #0d1117;
+
+    in property <[SignalRow]> signals;
+    in property <[string]> log-lines;
+    in-out property <string> connection-status: "Connecting…";
+    in-out property <bool> connected: false;
+    in-out property <string> last-result: "—";
+    in-out property <bool> last-accepted: true;
+
+    // Control-panel display state (kept in sync with notifications in C++).
+    in-out property <float> steering-value: 0;
+    in-out property <float> throttle-value: 0;
+    in-out property <float> hvac-temp-value: 22;
+    in-out property <float> hvac-fan-value: 0;
+    in-out property <string> gear-value: "P";
+    in-out property <bool> epb-engaged: true;
+    in-out property <string> headlights-value: "Off";
+    in-out property <bool> indicator-left: false;
+    in-out property <bool> indicator-right: false;
+    in-out property <string> wipers-value: "Off";
+    in-out property <bool> door-open: false;
+    in-out property <bool> trunk-open: false;
+    in-out property <bool> taillights-on: false;
+
+    // Generic SetTarget requests, dispatched by path; C++ builds the typed
+    // SignalValue from the catalog definition.
+    callback set-double(string, float);
+    callback set-text(string, string);
+    callback set-bool(string, bool);
+    callback cycle-headlights();
+    callback cycle-wipers();
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+
+        // ---- Header ----
+        HorizontalLayout {
+            spacing: 10px;
+            height: 34px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                y: 10px;
+                border-radius: 7px;
+                background: root.connected ? #3fb950 : #f85149;
+            }
+            Text {
+                text: "Vehicle Signal HMI";
+                font-size: 20px;
+                font-weight: 700;
+                color: #e6edf3;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.connection-status;
+                font-size: 13px;
+                color: #8b949e;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: "Signal API only";
+                font-size: 12px;
+                color: #58a6ff;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 1;
+
+            // ---- Signal table (left / main) ----
+            Rectangle {
+                background: #161b22;
+                border-color: #30363d;
+                border-width: 1px;
+                border-radius: 8px;
+                horizontal-stretch: 3;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    SectionTitle { text: "SIGNALS (live)"; }
+                    // Header row
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 18px;
+                        Text { text: "Signal"; width: 210px; font-size: 11px; color: #6e7681; }
+                        Text { text: "Current"; width: 110px; font-size: 11px; color: #6e7681; }
+                        Text { text: "Target"; width: 110px; font-size: 11px; color: #6e7681; }
+                        Text { text: "Availability"; width: 92px; font-size: 11px; color: #6e7681; }
+                        Text { text: "Quality"; width: 62px; font-size: 11px; color: #6e7681; }
+                        Text { text: "Owner"; font-size: 11px; color: #6e7681; }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: start;
+                            for row in root.signals: Rectangle {
+                                height: 24px;
+                                border-radius: 4px;
+                                background: row.availability == "Unavailable" ? #3d1d1d : transparent;
+                                HorizontalLayout {
+                                    padding-left: 4px;
+                                    spacing: 6px;
+                                    Text { text: row.name; width: 210px; font-size: 12px; color: #e6edf3; vertical-alignment: center; overflow: elide; }
+                                    Text { text: row.current; width: 110px; font-size: 12px; color: #e6edf3; vertical-alignment: center; overflow: elide; }
+                                    Text { text: row.target; width: 110px; font-size: 12px; color: #8b949e; vertical-alignment: center; overflow: elide; }
+                                    Text {
+                                        text: row.availability; width: 92px; font-size: 12px; vertical-alignment: center;
+                                        color: row.availability == "Available" ? #3fb950 : (row.availability == "Unavailable" ? #f85149 : #d29922);
+                                    }
+                                    Text { text: row.quality; width: 62px; font-size: 12px; color: #8b949e; vertical-alignment: center; }
+                                    Text { text: row.owner; font-size: 12px; color: #58a6ff; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Control panels (right) ----
+            Rectangle {
+                background: #161b22;
+                border-color: #30363d;
+                border-width: 1px;
+                border-radius: 8px;
+                width: 340px;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 12px;
+                        alignment: start;
+
+                        SectionTitle { text: "STEERING"; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Slider { minimum: -45; maximum: 45; value <=> root.steering-value; horizontal-stretch: 1; }
+                            Text { text: "\{Math.round(root.steering-value)}°"; width: 44px; color: #e6edf3; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button { text: "Set"; clicked => { root.set-double("Vehicle.Chassis.SteeringWheel.Angle", root.steering-value); } }
+                            Button { text: "90° (invalid)"; clicked => { root.set-double("Vehicle.Chassis.SteeringWheel.Angle", 90); } }
+                        }
+
+                        SectionTitle { text: "GEAR"; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for g in ["P", "R", "N", "D"]: Button {
+                                text: g;
+                                primary: root.gear-value == g;
+                                clicked => { root.set-text("Vehicle.Powertrain.Transmission.SelectedGear", g); }
+                            }
+                        }
+
+                        SectionTitle { text: "THROTTLE"; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Slider { minimum: 0; maximum: 100; value <=> root.throttle-value; horizontal-stretch: 1; }
+                            Text { text: "\{Math.round(root.throttle-value)}%"; width: 44px; color: #e6edf3; vertical-alignment: center; }
+                        }
+                        Button { text: "Set throttle"; clicked => { root.set-double("Vehicle.Powertrain.Throttle.Request", root.throttle-value); } }
+
+                        SectionTitle { text: "PARKING BRAKE (EPB)"; }
+                        Button {
+                            text: root.epb-engaged ? "EPB: Engaged — tap to release" : "EPB: Released — tap to engage";
+                            primary: root.epb-engaged;
+                            clicked => { root.set-bool("Vehicle.Chassis.Brake.ParkingBrake.IsEngaged", !root.epb-engaged); }
+                        }
+
+                        SectionTitle { text: "LIGHTS / BODY"; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button { text: "Headlights: \{root.headlights-value}"; clicked => { root.cycle-headlights(); } }
+                            Button {
+                                text: root.taillights-on ? "Taillights: On" : "Taillights: Off";
+                                primary: root.taillights-on;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: root.indicator-left ? "Indicator L: On" : "Indicator L: Off";
+                                primary: root.indicator-left;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); }
+                            }
+                            Button {
+                                text: root.indicator-right ? "Indicator R: On" : "Indicator R: Off";
+                                primary: root.indicator-right;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Right", !root.indicator-right); }
+                            }
+                        }
+                        Button { text: "Wipers: \{root.wipers-value}"; clicked => { root.cycle-wipers(); } }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: root.door-open ? "Door Row1 L: Open" : "Door Row1 L: Closed";
+                                primary: root.door-open;
+                                clicked => { root.set-bool("Vehicle.Cabin.Door.Row1.Left.IsOpen", !root.door-open); }
+                            }
+                            Button {
+                                text: root.trunk-open ? "Trunk: Open" : "Trunk: Closed";
+                                primary: root.trunk-open;
+                                clicked => { root.set-bool("Vehicle.Body.Trunk.IsOpen", !root.trunk-open); }
+                            }
+                        }
+
+                        SectionTitle { text: "HVAC"; }
+                        Text { text: "Temperature"; font-size: 12px; color: #8b949e; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Slider { minimum: 16; maximum: 32; value <=> root.hvac-temp-value; horizontal-stretch: 1; }
+                            Text { text: "\{Math.round(root.hvac-temp-value * 10) / 10}°C"; width: 52px; color: #e6edf3; vertical-alignment: center; }
+                        }
+                        Button { text: "Set temperature"; clicked => { root.set-double("Vehicle.Cabin.HVAC.Temperature", root.hvac-temp-value); } }
+                        Text { text: "Fan speed"; font-size: 12px; color: #8b949e; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Slider { minimum: 0; maximum: 8; value <=> root.hvac-fan-value; horizontal-stretch: 1; }
+                            Text { text: "\{Math.round(root.hvac-fan-value)}"; width: 30px; color: #e6edf3; vertical-alignment: center; }
+                        }
+                        Button { text: "Set fan speed"; clicked => { root.set-double("Vehicle.Cabin.HVAC.FanSpeed", root.hvac-fan-value); } }
+                    }
+                }
+            }
+        }
+
+        // ---- Bottom: last result + event log ----
+        Rectangle {
+            height: 26px;
+            border-radius: 6px;
+            background: root.last-accepted ? #12291a : #3d1d1d;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 6px;
+                Text { text: "Last operation:"; font-size: 12px; color: #8b949e; vertical-alignment: center; }
+                Text {
+                    text: root.last-result; font-size: 12px; vertical-alignment: center;
+                    color: root.last-accepted ? #3fb950 : #f85149;
+                }
+            }
+        }
+        Rectangle {
+            height: 110px;
+            background: #161b22;
+            border-color: #30363d;
+            border-width: 1px;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                SectionTitle { text: "EVENT LOG"; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 1px;
+                        for entry in root.log-lines: Text {
+                            text: entry;
+                            font-size: 11px;
+                            color: #c9d1d9;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

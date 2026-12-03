@@ -1,4 +1,3 @@
-# vehicle-plant is added by its own change; keep configure working meanwhile.
-if(TARGET raylib)
-  message(STATUS "vehicle-plant: raylib present")
-endif()
+add_executable(vehicle-plant src/main.cpp)
+target_link_libraries(vehicle-plant PRIVATE raylib plant-proto Threads::Threads)
+target_compile_options(vehicle-plant PRIVATE -Wall -Wextra)

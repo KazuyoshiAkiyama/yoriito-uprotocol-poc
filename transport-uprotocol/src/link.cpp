@@ -30,38 +30,42 @@ ZenohLink::ZenohLink(const LinkConfig& cfg) : cfg_(cfg) {}
 ZenohLink::~ZenohLink() { Close(); }
 
 bool ZenohLink::Open() {
-  z_owned_config_t config;
-  z_config_default(&config);
-  zp_config_insert(z_loan_mut(config), Z_CONFIG_MODE_KEY, Z_CONFIG_MODE_PEER);
-  zp_config_insert(z_loan_mut(config), Z_CONFIG_MULTICAST_SCOUTING_KEY, "false");
-  if (!cfg_.connect.empty())
-    zp_config_insert(z_loan_mut(config), Z_CONFIG_CONNECT_KEY, cfg_.connect.c_str());
-  if (!cfg_.listen.empty())
-    zp_config_insert(z_loan_mut(config), Z_CONFIG_LISTEN_KEY, cfg_.listen.c_str());
+  // zenoh-pico's z_open fails when a connect endpoint's peer is not
+  // listening yet. Nodes must be able to start in any order, so retry the
+  // whole open (config + session + subscriber) until a deadline.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
+  while (!stop_.load()) {
+    z_owned_config_t config;
+    z_config_default(&config);
+    zp_config_insert(z_loan_mut(config), Z_CONFIG_MODE_KEY, Z_CONFIG_MODE_PEER);
+    zp_config_insert(z_loan_mut(config), Z_CONFIG_MULTICAST_SCOUTING_KEY, "false");
+    if (!cfg_.connect.empty())
+      zp_config_insert(z_loan_mut(config), Z_CONFIG_CONNECT_KEY, cfg_.connect.c_str());
+    if (!cfg_.listen.empty())
+      zp_config_insert(z_loan_mut(config), Z_CONFIG_LISTEN_KEY, cfg_.listen.c_str());
 
-  auto* session = new z_owned_session_t();
-  if (z_open(session, z_move(config), nullptr) < 0) {
+    auto* session = new z_owned_session_t();
+    if (z_open(session, z_move(config), nullptr) >= 0) {
+      z_view_keyexpr_t ke;
+      z_view_keyexpr_from_str(&ke, kKeyExpr);
+      auto* sub = new z_owned_subscriber_t();
+      z_owned_closure_sample_t callback;
+      z_closure(&callback, SampleCallback, nullptr, this);
+      if (z_declare_subscriber(z_loan(*session), sub, z_loan(ke), z_move(callback), nullptr) >= 0) {
+        session_ = session;
+        sub_ = sub;
+        stop_.store(false);
+        hello_thread_ = std::thread([this] { HelloLoop(); });
+        return true;
+      }
+      delete sub;
+      z_drop(z_move(*session));
+    }
     delete session;
-    return false;
+    if (std::chrono::steady_clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
   }
-  session_ = session;
-  auto& sref = *static_cast<z_owned_session_t*>(session_);
-
-  z_view_keyexpr_t ke;
-  z_view_keyexpr_from_str(&ke, kKeyExpr);
-  auto* sub = new z_owned_subscriber_t();
-  z_owned_closure_sample_t callback;
-  z_closure(&callback, SampleCallback, nullptr, this);
-  if (z_declare_subscriber(z_loan(sref), sub, z_loan(ke), z_move(callback), nullptr) < 0) {
-    delete sub;
-    return false;
-  }
-  sub_ = sub;
-  (void)sref;
-
-  stop_.store(false);
-  hello_thread_ = std::thread([this] { HelloLoop(); });
-  return true;
+  return false;
 }
 
 void ZenohLink::Close() {

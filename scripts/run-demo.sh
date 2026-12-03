@@ -36,13 +36,15 @@ start central-router "$BUILD/router/router" --config configs/central-router.conf
 start front-router "$BUILD/router/router" --config configs/front-router.conf
 start rear-router "$BUILD/router/router" --config configs/rear-router.conf
 start powertrain-router "$BUILD/router/router" --config configs/powertrain-router.conf
-sleep 1
+sleep 2
 start central-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/central-ecu.conf --zone central
 start front-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/front-ecu.conf --zone front
 start chassis-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/chassis-ecu.conf --zone chassis
 start powertrain-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/powertrain-ecu.conf --zone powertrain
 start rear-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/rear-ecu.conf --zone rear
-sleep 3
+# Links (zenoh peer sessions + HELLO handshake) take a few seconds to settle;
+# nodes may start in any order and keep retrying meanwhile.
+sleep 7
 
 echo "--- hpc-app scenario ---"
 "$BUILD/hpc-app/hpc-app" --config configs/hpc-app.conf 2>&1 | tee "$LOGDIR/hpc-app.log"
