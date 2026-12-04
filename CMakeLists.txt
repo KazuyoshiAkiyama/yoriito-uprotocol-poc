@@ -16,6 +16,10 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/.deps/zenoh-pico/CMakeLists.txt)
   set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  # zenoh-pico defaults to a 4096-byte fragmented-message limit (sized for
+  # microcontrollers); a larger uP-L2 message is silently dropped. Raise it
+  # so the zenoh L1 carries the same message sizes as the other L1s.
+  set(FRAG_MAX_SIZE 65536 CACHE STRING "" FORCE)
   add_subdirectory(.deps/zenoh-pico ${CMAKE_BINARY_DIR}/zenoh-pico-build EXCLUDE_FROM_ALL)
 endif()
 if(POC_BUILD_PLANT AND EXISTS ${CMAKE_SOURCE_DIR}/.deps/raylib/CMakeLists.txt)
@@ -30,6 +34,7 @@ find_package(Threads REQUIRED)
 add_subdirectory(signal-api)
 add_subdirectory(transport-port)
 add_subdirectory(signal-codec)
+add_subdirectory(transport-l1)
 add_subdirectory(transport-uprotocol)
 add_subdirectory(pal)
 add_subdirectory(zone-ecu)

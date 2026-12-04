@@ -17,8 +17,10 @@ Zone ECU 単位の Signal Owner と Distributed Router Network に置き換え�
 
 - アプリケーションは Signal API（GetCurrent / SetTarget / GetTarget /
   SubscribeCurrent / Unsubscribe）だけを使う。
-- 通信は uProtocol（uP-L2 自前実装、L1 は Zenoh ピアリンク）。Transport Port の
-  抽象により MQTT 5 / SOME/IP / gRPC へ差し替え可能な構造。
+- 通信は uProtocol（uP-L2 自前実装）。その下の L1 は **zenoh-pico／素の TCP／
+  MQTT 5 の 3 実装**があり、リンク単位で差し替えられる（`POC_L1`、既定は zenoh）。
+  同じシナリオが L1 を替えても全 PASS する（[docs/l1-swap.md](docs/l1-swap.md)）。
+  SOME/IP / gRPC は未実装（同じ継ぎ目に差し込める構造）。
 - Payload の Codec Port は Protocol Buffers が既定、MessagePack / JSON に切替可能
   （`codec-bench` でサイズと変換コストを比較できる）。
 - Router は配送だけを行い、Signal 値の正本は各 Zone の Owner（Signal Provider /
@@ -55,6 +57,8 @@ cmake --build build -j4
 ```sh
 scripts/run-demo.sh          # デモ
 scripts/run-demo.sh --check  # 検証モード（ctest の integration-demo と同じ）
+POC_L1=tcp scripts/run-demo.sh --check    # L1 を素の TCP に（mqtt も同様）
+scripts/run-l1-matrix.sh     # zenoh / tcp / mqtt / 混在 を順に検証して表を出す
 ```
 
 個別起動（リポジトリ直下で。起動順は任意、リンクは自動で再接続する）：
@@ -90,9 +94,13 @@ ctest --test-dir build --output-on-failure
 - codec-bench-runs：ベンチが完走すること
 - integration-demo：全プロセスを実起動し、hpc-app シナリオ全 PASS と、
   プラント停止後に Vehicle.Speed が Unavailable になることを確認
+- integration-demo-l1-tcp / -mqtt / -mixed：同じ検証を L1 を替えて実行
+  （MQTT 系は mosquitto がある場合のみ登録される）
 
 ## ドキュメント
 
 - [docs/design.md](docs/design.md) — レイヤ構成、トポロジーと Owner 表、
   SetTarget の受理／到達分離、ECU↔プラント閉ループ、障害ドメイン、
-  AUTOSAR CP 移植メモ
+  AUTOSAR CP 移植メモ、プラントの GLB 車体、GUI の視点切り替え
+- [docs/l1-swap.md](docs/l1-swap.md) — L1 の差し替え（zenoh-pico／TCP／MQTT 5）：
+  継ぎ目の位置、各 L1 の実装、切り替え方、作業中に見つかった問題

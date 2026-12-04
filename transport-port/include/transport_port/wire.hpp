@@ -1,10 +1,10 @@
 // Transport Port: the seam between the Signal API layer and the wire.
 // Messages are addressed with uProtocol-style URIs: the authority is the
 // node name (e.g. "front-ecu"), the resource is the VSS signal path.
-// Implementations: transport-uprotocol (uP-L2 over Zenoh L1),
-// transport-loopback (in-process, for tests). MQTT 5 / SOME/IP / gRPC
-// adapters can implement the same interface later without touching the
-// Signal API layer.
+// Implementations: transport-uprotocol (uP-L2; its L1 is swappable behind
+// transport_port::ILink, see link.hpp), transport-loopback (in-process, for
+// tests). A SOME/IP or gRPC adapter can implement the same interface later
+// without touching the Signal API layer.
 #pragma once
 
 #include <cstdint>

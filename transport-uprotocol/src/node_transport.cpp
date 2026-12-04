@@ -6,8 +6,45 @@
 #include <chrono>
 #include <thread>
 
+#include "transport_l1/factory.hpp"
+
 namespace transport_uprotocol {
 namespace tp = transport_port;
+
+namespace {
+// Create and open every link of a node. The L1 is chosen by name per link;
+// this is the only place uP-L2 touches the L1 factory.
+template <typename OnData>
+bool OpenLinks(const NodeConfig& cfg, std::map<std::string, std::unique_ptr<tp::ILink>>& links,
+               OnData on_data) {
+  for (auto& lc : cfg.links) {
+    tp::LinkEndpoint ep;
+    ep.name = lc.name;
+    ep.connect = lc.connect;
+    ep.listen = lc.listen;
+    std::unique_ptr<tp::ILink> link = transport_l1::MakeLink(lc.l1, ep);
+    if (!link) {
+      std::fprintf(stderr, "%s: link %s: unknown or unavailable L1 '%s' (built with: %s)\n",
+                   cfg.node_name.c_str(), lc.name.c_str(), lc.l1.c_str(),
+                   transport_l1::AvailableL1s());
+      return false;
+    }
+    std::fprintf(stderr, "%s: link %s l1=%s %s %s\n", cfg.node_name.c_str(), lc.name.c_str(),
+                 link->L1Name(), lc.listen.empty() ? "connect" : "listen",
+                 lc.listen.empty() ? lc.connect.c_str() : lc.listen.c_str());
+    link->SetRawHandler([on_data, name = lc.name](const uint8_t* d, size_t n) {
+      on_data(name, d, n);
+    });
+    if (!link->Open()) {
+      std::fprintf(stderr, "%s: link %s (l1=%s) failed to open\n", cfg.node_name.c_str(),
+                   lc.name.c_str(), link->L1Name());
+      return false;
+    }
+    links[lc.name] = std::move(link);
+  }
+  return true;
+}
+}  // namespace
 
 NodeTransport::NodeTransport(const NodeConfig& cfg) : cfg_(cfg) {
   codec_ = signal_codec::MakeCodec(cfg_.codec);
@@ -16,15 +53,9 @@ NodeTransport::NodeTransport(const NodeConfig& cfg) : cfg_(cfg) {
 NodeTransport::~NodeTransport() = default;
 
 bool NodeTransport::Open() {
-  for (auto& lc : cfg_.links) {
-    auto link = std::unique_ptr<ZenohLink>(new ZenohLink(lc));
-    link->SetRawHandler([this, name = lc.name](const uint8_t* d, size_t n) {
-      OnLinkData(name, d, n);
-    });
-    if (!link->Open()) return false;
-    links_[lc.name] = std::move(link);
-  }
-  return true;
+  return OpenLinks(cfg_, links_, [this](const std::string& name, const uint8_t* d, size_t n) {
+    OnLinkData(name, d, n);
+  });
 }
 
 bool NodeTransport::WaitReady(int timeout_ms) {
@@ -72,15 +103,9 @@ Router::Router(const NodeConfig& cfg) : cfg_(cfg) {
 }
 
 bool Router::Open() {
-  for (auto& lc : cfg_.links) {
-    auto link = std::unique_ptr<ZenohLink>(new ZenohLink(lc));
-    link->SetRawHandler([this, name = lc.name](const uint8_t* d, size_t n) {
-      OnLinkData(name, d, n);
-    });
-    if (!link->Open()) return false;
-    links_[lc.name] = std::move(link);
-  }
-  return true;
+  return OpenLinks(cfg_, links_, [this](const std::string& name, const uint8_t* d, size_t n) {
+    OnLinkData(name, d, n);
+  });
 }
 
 void Router::Run() {

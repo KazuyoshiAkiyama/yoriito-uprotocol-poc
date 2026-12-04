@@ -2,6 +2,15 @@
 # Bring up the whole PoC on localhost: plant + routers + zone ECUs, then run
 # the hpc-app scenario. With --check, assertions are verified and the exit
 # code reflects them (used by ctest); without it, logs are tailed at the end.
+#
+# The L1 under uP-L2 is picked with POC_L1 (default: zenoh, from the configs):
+#   POC_L1=tcp  scripts/run-demo.sh --check     # every link over plain TCP
+#   POC_L1=mqtt scripts/run-demo.sh --check     # every link over MQTT 5
+#   POC_L1=zenoh,9511=tcp,9512=mqtt,9503=tcp,9531=mqtt scripts/run-demo.sh --check
+#                                               # mixed, per link (by endpoint port)
+# When any link uses mqtt, a private mosquitto broker is started on
+# 127.0.0.1:${POC_MQTT_PORT:-18830} unless POC_MQTT_BROKER is already set.
+# scripts/run-l1-matrix.sh runs the check once per L1 and prints a table.
 set -u
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -28,6 +37,21 @@ cleanup() {
   wait 2>/dev/null
 }
 trap cleanup EXIT INT TERM
+
+echo "L1: ${POC_L1:-zenoh (config default)}"
+case "${POC_L1:-}" in
+  *mqtt*)
+    if [ -z "${POC_MQTT_BROKER:-}" ]; then
+      command -v mosquitto > /dev/null || { echo "mosquitto broker not found (apt: mosquitto)"; exit 1; }
+      MQTT_PORT=${POC_MQTT_PORT:-18830}
+      printf 'listener %s 127.0.0.1\nallow_anonymous true\npersistence false\nset_tcp_nodelay true\n' "$MQTT_PORT" > "$LOGDIR/mosquitto.conf"
+      start mqtt-broker mosquitto -c "$LOGDIR/mosquitto.conf"
+      export POC_MQTT_BROKER="127.0.0.1:$MQTT_PORT"
+      sleep 0.5
+    fi
+    echo "MQTT broker: $POC_MQTT_BROKER (QoS ${POC_MQTT_QOS:-0})"
+    ;;
+esac
 
 PLANT_MODE="--dump-state 3600"
 start plant "$BUILD/vehicle-plant/vehicle-plant" --port 9600 $PLANT_MODE

@@ -1,15 +1,21 @@
 // uP-L2 endpoint transport: a node (ECU, application, GUI) has links to its
 // router(s); in practice exactly one uplink. Everything not addressed to the
 // node itself goes out over the configured route (default: the uplink).
+//
+// Links are transport_port::ILink objects. Which L1 carries a link (zenoh,
+// tcp, mqtt) is a per-link name in the node config; nothing in this layer,
+// or above it, depends on the choice.
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 
 #include "signal_codec/codec.hpp"
+#include "transport_port/link.hpp"
 #include "transport_port/wire.hpp"
 #include "transport_uprotocol/config.hpp"
-#include "transport_uprotocol/link.hpp"
 
 namespace transport_uprotocol {
 
@@ -29,7 +35,7 @@ class NodeTransport : public transport_port::ITransport {
 
   NodeConfig cfg_;
   std::unique_ptr<signal_codec::ICodec> codec_;
-  std::map<std::string, std::unique_ptr<ZenohLink>> links_;
+  std::map<std::string, std::unique_ptr<transport_port::ILink>> links_;
   Handler handler_;
 };
 
@@ -53,7 +59,7 @@ class Router {
 
   NodeConfig cfg_;
   std::unique_ptr<signal_codec::ICodec> codec_;
-  std::map<std::string, std::unique_ptr<ZenohLink>> links_;
+  std::map<std::string, std::unique_ptr<transport_port::ILink>> links_;
   std::mutex interest_mu_;
   std::map<std::string, std::map<std::string, bool>> interest_;  // path -> set of link names
   std::atomic<bool> stop_{false};
