@@ -4,7 +4,8 @@
 // the node transport, exactly like hpc-app — and it has no connection to
 // the vehicle plant.
 //
-//   signal-gui [--config configs/signal-gui.conf]
+//   signal-gui [--config configs/signal-gui.conf] [--view top|side|rear|front]
+//       --view picks the initial vehicle view (switchable in the UI).
 //   signal-gui [--config <path>] --dump-state SECONDS
 //       Headless: no Slint UI. Subscribe to all catalog signals, print each
 //       update to stdout, exit after SECONDS.
@@ -14,6 +15,7 @@
 // a blocking RPC, so it always runs on a detached worker thread and posts
 // its result back to the event loop.
 #include <atomic>
+#include <csignal>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -187,7 +189,7 @@ void OnUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
   slint::invoke_from_event_loop([sh, copy]() { ApplyUpdate(sh, copy); });
 }
 
-int RunDumpState(SignalClient& client, int seconds) {
+int RunDumpState(SignalClient& client, int seconds, const std::atomic<bool>& quit) {
   std::mutex print_mu;
   std::vector<uint64_t> handles;
   for (int k = 0; k < kCatalogSize; ++k) {
@@ -203,7 +205,9 @@ int RunDumpState(SignalClient& client, int seconds) {
     if (h == 0) std::fprintf(stderr, "warning: SubscribeCurrent %s failed\n", path.c_str());
     else handles.push_back(h);
   }
-  std::this_thread::sleep_for(std::chrono::seconds(seconds));
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+  while (!quit.load() && std::chrono::steady_clock::now() < until)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
   for (uint64_t h : handles) client.Unsubscribe(h);
   return 0;
 }
@@ -213,16 +217,43 @@ int RunDumpState(SignalClient& client, int seconds) {
 int main(int argc, char** argv) {
   std::string config_path = "configs/signal-gui.conf";
   int dump_seconds = -1;
+  std::string initial_view = "top";
   for (int k = 1; k < argc; ++k) {
     if (!std::strcmp(argv[k], "--config") && k + 1 < argc) {
       config_path = argv[++k];
     } else if (!std::strcmp(argv[k], "--dump-state") && k + 1 < argc) {
       dump_seconds = std::atoi(argv[++k]);
+    } else if (!std::strcmp(argv[k], "--view") && k + 1 < argc) {
+      initial_view = argv[++k];
+      if (initial_view != "top" && initial_view != "side" && initial_view != "rear" &&
+          initial_view != "front") {
+        std::fprintf(stderr, "signal-gui: --view must be top, side, rear or front\n");
+        return 2;
+      }
     } else {
-      std::fprintf(stderr, "usage: signal-gui [--config <path>] [--dump-state SECONDS]\n");
+      std::fprintf(stderr,
+                   "usage: signal-gui [--config <path>] [--view top|side|rear|front] "
+                   "[--dump-state SECONDS]\n");
       return 2;
     }
   }
+
+  // SIGINT / SIGTERM end the program through the normal exit path (the
+  // transport says goodbye on its link) instead of killing it mid-flight.
+  // They are blocked here, before any thread exists, and collected by one
+  // watcher thread.
+  sigset_t sigs;
+  sigemptyset(&sigs);
+  sigaddset(&sigs, SIGINT);
+  sigaddset(&sigs, SIGTERM);
+  pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+  static std::atomic<bool> g_quit{false};
+  std::thread([sigs]() {
+    int sig = 0;
+    sigwait(&sigs, &sig);
+    g_quit.store(true);
+    slint::quit_event_loop();
+  }).detach();
 
   transport_uprotocol::NodeConfig cfg;
   std::string err;
@@ -247,7 +278,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (dump_seconds >= 0) return RunDumpState(client, dump_seconds);
+  if (dump_seconds >= 0) return RunDumpState(client, dump_seconds, g_quit);
 
   // ---- GUI mode ----
   auto sh = std::make_shared<Shared>(AppWindow::create());
@@ -268,6 +299,7 @@ int main(int argc, char** argv) {
   }
   sh->ui->set_signals(sh->rows);
   sh->ui->set_log_lines(sh->logs);
+  sh->ui->set_view(slint::SharedString(initial_view));
   sh->ui->set_connected(true);
   sh->ui->set_connection_status(
       slint::SharedString("Connected as " + cfg.node_name + " (" + config_path + ")"));

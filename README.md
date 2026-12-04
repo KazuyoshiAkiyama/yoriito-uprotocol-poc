@@ -73,7 +73,9 @@ build/zone-ecu/zone-ecu --config configs/rear-ecu.conf --zone rear
 build/zone-ecu/zone-ecu --config configs/central-ecu.conf --zone central
 build/hpc-app/hpc-app --config configs/hpc-app.conf      # CLI シナリオ
 build/signal-gui/signal-gui --config configs/signal-gui.conf  # GUI
+build/signal-gui/signal-gui --view side                  # 起動時の視点（top|side|rear|front、UI のボタンでも切替）
 build/signal-gui/signal-gui --dump-state 10              # GUI のヘッドレス確認
+build/hpc-app/hpc-app --set Vehicle.Body.Trunk.IsOpen=true   # 任意の SetTarget（複数指定可）
 ```
 
 ## テスト

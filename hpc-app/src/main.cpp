@@ -5,10 +5,15 @@
 //   hpc-app --config configs/hpc-app.conf            run the scenario
 //   hpc-app --config configs/hpc-app.conf --probe <VSS path>
 //                                                    single GetCurrent (prints availability)
+//   hpc-app --config configs/hpc-app.conf --set <VSS path>=<value> [--set ...]
+//                                                    SetTarget(s), e.g. to pose the vehicle
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "signal_api/client.hpp"
 #include "transport_uprotocol/node_transport.hpp"
@@ -41,9 +46,11 @@ static bool WaitSpeedAbove(SignalClient& client, double kmh, int timeout_ms) {
 int main(int argc, char** argv) {
   std::string config_path = "configs/hpc-app.conf";
   std::string probe_path;
+  std::vector<std::string> sets;  // "<VSS path>=<value>", applied in order
   for (int k = 1; k + 1 < argc; k += 2) {
     if (!std::strcmp(argv[k], "--config")) config_path = argv[k + 1];
     else if (!std::strcmp(argv[k], "--probe")) probe_path = argv[k + 1];
+    else if (!std::strcmp(argv[k], "--set")) sets.push_back(argv[k + 1]);
   }
   transport_uprotocol::NodeConfig cfg;
   std::string err;
@@ -62,6 +69,33 @@ int main(int argc, char** argv) {
     return 1;
   }
   Sleep(500);  // let providers publish initial state
+
+  if (!sets.empty()) {
+    // One SetTarget per --set; the value is typed from the catalog definition.
+    int rejected = 0;
+    for (const std::string& kv : sets) {
+      const size_t eq = kv.find('=');
+      const std::string path = kv.substr(0, eq);
+      const std::string text = eq == std::string::npos ? "" : kv.substr(eq + 1);
+      const SignalDef* def = FindSignal(path);
+      if (!def) {
+        std::printf("SetTarget %s -> unknown signal\n", path.c_str());
+        ++rejected;
+        continue;
+      }
+      SignalValue v;
+      switch (def->type) {
+        case ValueType::Bool: v = SignalValue::Bool(text == "true" || text == "1"); break;
+        case ValueType::Int: v = SignalValue::Int(std::atoll(text.c_str())); break;
+        case ValueType::Double: v = SignalValue::Double(std::atof(text.c_str())); break;
+        case ValueType::Text: v = SignalValue::Text(text); break;
+      }
+      SetTargetResult r = client.SetTarget(path, v);
+      PrintResult("SetTarget", kv, r);
+      if (!r.accepted) ++rejected;
+    }
+    return rejected == 0 ? 0 : 1;
+  }
 
   if (!probe_path.empty()) {
     SignalUpdate u;
