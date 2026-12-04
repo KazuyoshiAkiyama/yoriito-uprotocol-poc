@@ -1,5 +1,13 @@
 // Signal GUI — application-side HMI for the vehicle-signal PoC.
 // Uses ONLY the Signal API from C++ (see src/main.cpp); this file is pure UI.
+//
+// Layout approach: the vehicle itself is the primary state display.
+// Speed and gear are large and glanceable at the top of the center stage;
+// lamps, indicators, steering, door, trunk, wipers and EPB are drawn on a
+// top-down vehicle silhouette and driven by live Current values. The full
+// signal list and the operation controls live in slim side panels, and the
+// event log collapses to a strip. Clicking a part of the car (lamps, door,
+// trunk, indicators) issues the matching SetTarget.
 import { Button, Slider, ScrollView } from "std-widgets.slint";
 
 export struct SignalRow {
@@ -13,22 +21,35 @@ export struct SignalRow {
 }
 
 component SectionTitle inherits Text {
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 700;
-    color: #8b949e;
+    color: #7d8590;
 }
 
-component CtrlButton inherits Button {
-    colorize-icon: false;
+component Bar {
+    in property <float> value: 0;       // 0..100
+    in property <color> fill: #58a6ff;
+    Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: #21262d;
+        Rectangle {
+            x: 0;
+            width: parent.width * max(0, min(100, root.value)) / 100;
+            height: 6px;
+            border-radius: 3px;
+            background: root.fill;
+        }
+    }
 }
 
 export component AppWindow inherits Window {
     title: "Signal GUI — Vehicle Signal PoC";
-    preferred-width: 1340px;
-    preferred-height: 880px;
-    min-width: 1100px;
-    min-height: 720px;
-    background: #0d1117;
+    preferred-width: 1420px;
+    preferred-height: 920px;
+    min-width: 1150px;
+    min-height: 760px;
+    background: #0b0d10;
 
     in property <[SignalRow]> signals;
     in property <[string]> log-lines;
@@ -52,6 +73,25 @@ export component AppWindow inherits Window {
     in-out property <bool> trunk-open: false;
     in-out property <bool> taillights-on: false;
 
+    // Vehicle-visualization state: live Current values, set from C++.
+    in property <float> viz-speed: 0;
+    in property <float> viz-steering: 0;
+    in property <float> viz-throttle: 0;
+    in property <float> viz-brake: 0;
+    in property <float> viz-rpm: 0;
+    in property <bool> viz-engine-running: false;
+    in property <float> viz-fuel: 0;
+    in property <float> viz-odometer: 0;
+    in property <float> viz-ext-temp: 0;
+
+    // UI-local animation / layout state.
+    in-out property <bool> blink-on: true;
+    in-out property <float> wiper-phase: 0;
+    in-out property <bool> log-open: false;
+    property <float> wiper-sweep: root.wiper-phase < 0.5 ? root.wiper-phase * 2 : 2 - root.wiper-phase * 2;
+    property <angle> wiper-angle: -55deg + 110deg * root.wiper-sweep;
+    property <bool> brake-active: root.viz-brake > 2;
+
     // Generic SetTarget requests, dispatched by path; C++ builds the typed
     // SignalValue from the catalog definition.
     callback set-double(string, float);
@@ -60,38 +100,64 @@ export component AppWindow inherits Window {
     callback cycle-headlights();
     callback cycle-wipers();
 
+    Timer {
+        interval: 750ms;
+        running: root.indicator-left || root.indicator-right;
+        triggered => { root.blink-on = !root.blink-on; }
+    }
+    Timer {
+        interval: 24ms;
+        running: root.wipers-value != "Off";
+        triggered => {
+            root.wiper-phase += root.wipers-value == "High" ? 0.05 : (root.wipers-value == "Low" ? 0.024 : 0.009);
+            if (root.wiper-phase >= 1) { root.wiper-phase -= 1; }
+        }
+    }
+
     VerticalLayout {
         padding: 12px;
         spacing: 10px;
 
-        // ---- Header ----
+        // ---- Top bar ----
         HorizontalLayout {
             spacing: 10px;
-            height: 34px;
+            height: 26px;
             Rectangle {
-                width: 14px;
-                height: 14px;
-                y: 10px;
-                border-radius: 7px;
+                width: 10px;
+                height: 10px;
+                y: 8px;
+                border-radius: 5px;
                 background: root.connected ? #3fb950 : #f85149;
             }
             Text {
-                text: "Vehicle Signal HMI";
-                font-size: 20px;
+                text: "VEHICLE";
+                font-size: 15px;
                 font-weight: 700;
                 color: #e6edf3;
                 vertical-alignment: center;
             }
             Text {
                 text: root.connection-status;
-                font-size: 13px;
-                color: #8b949e;
+                font-size: 12px;
+                color: #7d8590;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
             Text {
-                text: "Signal API only";
+                text: "Outside \{Math.round(root.viz-ext-temp * 10) / 10} °C";
                 font-size: 12px;
+                color: #9aa4ae;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "\{Math.round(root.viz-odometer * 10) / 10} km";
+                font-size: 12px;
+                color: #9aa4ae;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "Signal API only";
+                font-size: 11px;
                 color: #58a6ff;
                 vertical-alignment: center;
             }
@@ -101,63 +167,343 @@ export component AppWindow inherits Window {
             spacing: 10px;
             vertical-stretch: 1;
 
-            // ---- Signal table (left / main) ----
+            // ---- Signal list (left, secondary) ----
             Rectangle {
-                background: #161b22;
-                border-color: #30363d;
+                background: #101318;
+                border-color: #262c34;
                 border-width: 1px;
-                border-radius: 8px;
-                horizontal-stretch: 3;
+                border-radius: 10px;
+                width: 248px;
                 VerticalLayout {
                     padding: 10px;
                     spacing: 6px;
-                    SectionTitle { text: "SIGNALS (live)"; }
-                    // Header row
-                    HorizontalLayout {
-                        spacing: 6px;
-                        height: 18px;
-                        Text { text: "Signal"; width: 210px; font-size: 11px; color: #6e7681; }
-                        Text { text: "Current"; width: 110px; font-size: 11px; color: #6e7681; }
-                        Text { text: "Target"; width: 110px; font-size: 11px; color: #6e7681; }
-                        Text { text: "Availability"; width: 92px; font-size: 11px; color: #6e7681; }
-                        Text { text: "Quality"; width: 62px; font-size: 11px; color: #6e7681; }
-                        Text { text: "Owner"; font-size: 11px; color: #6e7681; }
-                    }
+                    SectionTitle { text: "SIGNALS"; }
                     ScrollView {
                         vertical-stretch: 1;
                         VerticalLayout {
-                            spacing: 2px;
+                            spacing: 1px;
                             alignment: start;
-                            for row in root.signals: Rectangle {
-                                height: 24px;
-                                border-radius: 4px;
-                                background: row.availability == "Unavailable" ? #3d1d1d : transparent;
-                                HorizontalLayout {
-                                    padding-left: 4px;
-                                    spacing: 6px;
-                                    Text { text: row.name; width: 210px; font-size: 12px; color: #e6edf3; vertical-alignment: center; overflow: elide; }
-                                    Text { text: row.current; width: 110px; font-size: 12px; color: #e6edf3; vertical-alignment: center; overflow: elide; }
-                                    Text { text: row.target; width: 110px; font-size: 12px; color: #8b949e; vertical-alignment: center; overflow: elide; }
-                                    Text {
-                                        text: row.availability; width: 92px; font-size: 12px; vertical-alignment: center;
-                                        color: row.availability == "Available" ? #3fb950 : (row.availability == "Unavailable" ? #f85149 : #d29922);
-                                    }
-                                    Text { text: row.quality; width: 62px; font-size: 12px; color: #8b949e; vertical-alignment: center; }
-                                    Text { text: row.owner; font-size: 12px; color: #58a6ff; vertical-alignment: center; }
+                            for row in root.signals: HorizontalLayout {
+                                height: 22px;
+                                spacing: 6px;
+                                padding-left: 2px;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    y: 7px;
+                                    border-radius: 4px;
+                                    background: row.availability == "Available" ? #3fb950 : (row.availability == "Unavailable" ? #f85149 : #d29922);
+                                }
+                                Text {
+                                    text: row.name;
+                                    font-size: 11px;
+                                    color: #c9d1d9;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.current;
+                                    font-size: 11px;
+                                    color: #e6edf3;
+                                    vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                         }
                     }
+                    Text {
+                        text: "Target shown in controls →";
+                        font-size: 10px;
+                        color: #5b636d;
+                    }
                 }
             }
 
-            // ---- Control panels (right) ----
+            // ---- Center stage: the car is the display ----
             Rectangle {
-                background: #161b22;
-                border-color: #30363d;
+                background: #101318;
+                border-color: #262c34;
                 border-width: 1px;
-                border-radius: 8px;
-                width: 340px;
+                border-radius: 10px;
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+
+                    // Speed + gear, large and glanceable.
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 22px;
+                        height: 104px;
+                        VerticalLayout {
+                            alignment: end;
+                            Text {
+                                text: "\{Math.round(root.viz-speed)}";
+                                font-size: 92px;
+                                font-weight: 700;
+                                color: #f2f5f8;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "km/h"; font-size: 13px; color: #7d8590; }
+                            Text {
+                                text: root.gear-value;
+                                font-size: 40px;
+                                font-weight: 700;
+                                color: root.gear-value == "P" && root.epb-engaged ? #f2f5f8 : #58a6ff;
+                            }
+                            Text { text: "GEAR"; font-size: 10px; color: #7d8590; }
+                        }
+                        if root.epb-engaged: Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            y: 32px;
+                            border-radius: 20px;
+                            background: #b02a2a;
+                            Text { text: "P"; font-size: 20px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        height: 26px;
+                        for g in ["P", "R", "N", "D"]: Rectangle {
+                            width: 34px;
+                            height: 24px;
+                            border-radius: 6px;
+                            background: root.gear-value == g ? #2c3540 : transparent;
+                            Text {
+                                text: g;
+                                font-size: 15px;
+                                font-weight: root.gear-value == g ? 700 : 400;
+                                color: root.gear-value == g ? #ffffff : #5b636d;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Top-down vehicle. Front is up. All coordinates are
+                    // local to the 280x440 car canvas.
+                    Rectangle {
+                        vertical-stretch: 1;
+                        Rectangle {
+                            width: 280px;
+                            height: 440px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+
+                            // Headlight beams.
+                            if root.headlights-value != "Off": Rectangle {
+                                x: 26px; y: root.headlights-value == "HighBeam" ? -108px : -72px;
+                                width: 48px; height: root.headlights-value == "HighBeam" ? 118px : 82px;
+                                border-radius: 22px; background: #ffd76a26; transform-rotation: -9deg;
+                            }
+                            if root.headlights-value != "Off": Rectangle {
+                                x: 206px; y: root.headlights-value == "HighBeam" ? -108px : -72px;
+                                width: 48px; height: root.headlights-value == "HighBeam" ? 118px : 82px;
+                                border-radius: 22px; background: #ffd76a26; transform-rotation: 9deg;
+                            }
+
+                            // Wheels (behind body edges). Front pair steers.
+                            Rectangle { // FL
+                                x: 0px; y: 60px; width: 30px; height: 68px; border-radius: 11px;
+                                background: #07080a; border-color: #2b3036; border-width: 1px;
+                                transform-rotation: root.viz-steering * 1deg;
+                            }
+                            Rectangle { // FR
+                                x: 250px; y: 60px; width: 30px; height: 68px; border-radius: 11px;
+                                background: #07080a; border-color: #2b3036; border-width: 1px;
+                                transform-rotation: root.viz-steering * 1deg;
+                            }
+                            Rectangle { // RL
+                                x: 0px; y: 312px; width: 30px; height: 68px; border-radius: 11px;
+                                background: #07080a; border-color: #2b3036; border-width: 1px;
+                            }
+                            Rectangle { // RR
+                                x: 250px; y: 312px; width: 30px; height: 68px; border-radius: 11px;
+                                background: #07080a; border-color: #2b3036; border-width: 1px;
+                            }
+
+                            // Body shell.
+                            Rectangle {
+                                x: 20px; y: 8px; width: 240px; height: 424px; border-radius: 68px;
+                                background: #252b33; border-color: #3d454f; border-width: 1px;
+                            }
+                            Rectangle { // nose shading
+                                x: 34px; y: 16px; width: 212px; height: 92px; border-radius: 42px;
+                                background: #2b323c;
+                            }
+                            Rectangle { // windshield
+                                x: 56px; y: 114px; width: 168px; height: 24px; border-radius: 10px;
+                                background: #22303f;
+                            }
+                            Rectangle { // greenhouse / glass
+                                x: 48px; y: 126px; width: 184px; height: 198px; border-radius: 48px;
+                                background: #131a22; border-color: #2e3947; border-width: 1px;
+                            }
+                            Rectangle { // roof
+                                x: 66px; y: 168px; width: 148px; height: 126px; border-radius: 34px;
+                                background: #1c242e;
+                            }
+                            Rectangle { // rear window
+                                x: 60px; y: 316px; width: 160px; height: 20px; border-radius: 10px;
+                                background: #22303f;
+                            }
+                            Rectangle { // trunk lid (slides back + darkens when open)
+                                x: 58px; y: root.trunk-open ? 376px : 352px; width: 164px; height: 56px; border-radius: 18px;
+                                background: root.trunk-open ? #0d1117 : #2b323c;
+                                border-color: root.trunk-open ? #3d454f : transparent; border-width: 1px;
+                            }
+
+                            // Wiper arm on the windshield.
+                            if root.wipers-value != "Off": Rectangle {
+                                x: 137px; y: 74px; width: 5px; height: 66px; border-radius: 2px;
+                                background: #9aa4ae;
+                                transform-origin: { x: 2.5px, y: 64px };
+                                transform-rotation: root.wiper-angle;
+                            }
+
+                            // Front-left door, hinged at its front edge.
+                            Rectangle {
+                                x: 15px; y: 132px; width: 14px; height: 98px; border-radius: 6px;
+                                background: #313a45; border-color: #454f5a; border-width: 1px;
+                                transform-origin: { x: 7px, y: 5px };
+                                transform-rotation: root.door-open ? -64deg : 0deg;
+                            }
+
+                            // Lamps.
+                            Rectangle { // headlight L
+                                x: 40px; y: 20px; width: 36px; height: 13px; border-radius: 6px;
+                                background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #ffe9a8 : #ffd76a);
+                            }
+                            Rectangle { // headlight R
+                                x: 204px; y: 20px; width: 36px; height: 13px; border-radius: 6px;
+                                background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #ffe9a8 : #ffd76a);
+                            }
+                            Rectangle { // taillight L (brake overrides to bright red)
+                                x: 42px; y: 406px; width: 36px; height: 11px; border-radius: 5px;
+                                background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
+                            }
+                            Rectangle { // taillight R
+                                x: 202px; y: 406px; width: 36px; height: 11px; border-radius: 5px;
+                                background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
+                            }
+                            Rectangle { // indicator FL
+                                x: 28px; y: 44px; width: 15px; height: 10px; border-radius: 4px;
+                                background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
+                            }
+                            Rectangle { // indicator FR
+                                x: 237px; y: 44px; width: 15px; height: 10px; border-radius: 4px;
+                                background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
+                            }
+                            Rectangle { // indicator RL
+                                x: 28px; y: 388px; width: 15px; height: 10px; border-radius: 4px;
+                                background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
+                            }
+                            Rectangle { // indicator RR
+                                x: 237px; y: 388px; width: 15px; height: 10px; border-radius: 4px;
+                                background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
+                            }
+
+                            // Clickable parts -> SetTarget.
+                            TouchArea { // headlights (front band, corners left to indicators)
+                                x: 60px; y: 0px; width: 160px; height: 58px;
+                                mouse-cursor: pointer;
+                                clicked => { root.cycle-headlights(); }
+                            }
+                            TouchArea { // indicator L corner
+                                x: 8px; y: 26px; width: 48px; height: 44px;
+                                mouse-cursor: pointer;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); }
+                            }
+                            TouchArea { // indicator R corner
+                                x: 224px; y: 26px; width: 48px; height: 44px;
+                                mouse-cursor: pointer;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Right", !root.indicator-right); }
+                            }
+                            TouchArea { // door
+                                x: 0px; y: 118px; width: 52px; height: 126px;
+                                mouse-cursor: pointer;
+                                clicked => { root.set-bool("Vehicle.Cabin.Door.Row1.Left.IsOpen", !root.door-open); }
+                            }
+                            TouchArea { // trunk
+                                x: 52px; y: 344px; width: 176px; height: 52px;
+                                mouse-cursor: pointer;
+                                clicked => { root.set-bool("Vehicle.Body.Trunk.IsOpen", !root.trunk-open); }
+                            }
+                            TouchArea { // taillights (rear band)
+                                x: 20px; y: 398px; width: 240px; height: 42px;
+                                mouse-cursor: pointer;
+                                clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); }
+                            }
+                        }
+                    }
+
+                    // Pedals + status chips under the car.
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 18px;
+                        Text { text: "THROTTLE"; font-size: 10px; color: #7d8590; vertical-alignment: center; width: 58px; }
+                        Bar { value: root.viz-throttle; fill: #3fb950; horizontal-stretch: 1; y: 6px; }
+                        Text { text: "\{Math.round(root.viz-throttle)}%"; font-size: 11px; color: #e6edf3; vertical-alignment: center; width: 38px; }
+                        Text { text: "BRAKE"; font-size: 10px; color: #7d8590; vertical-alignment: center; width: 42px; }
+                        Bar { value: root.viz-brake; fill: #e5484d; horizontal-stretch: 1; y: 6px; }
+                        Text { text: "\{Math.round(root.viz-brake)}%"; font-size: 11px; color: #e6edf3; vertical-alignment: center; width: 38px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: 24px;
+                        Rectangle {
+                            width: 118px; border-radius: 6px;
+                            background: root.epb-engaged ? #4a1f1f : #1a2027;
+                            Text {
+                                text: root.epb-engaged ? "EPB ENGAGED" : "EPB RELEASED";
+                                font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center;
+                                color: root.epb-engaged ? #ff7b72 : #7d8590;
+                            }
+                        }
+                        Rectangle {
+                            width: 168px; border-radius: 6px; background: #1a2027;
+                            Text {
+                                text: root.viz-engine-running ? "ENGINE \{Math.round(root.viz-rpm)} rpm" : "ENGINE OFF";
+                                font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center;
+                                color: root.viz-engine-running ? #3fb950 : #7d8590;
+                            }
+                        }
+                        Rectangle {
+                            width: 150px; border-radius: 6px; background: #1a2027;
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                Text { text: "FUEL"; font-size: 10px; font-weight: 700; color: #7d8590; vertical-alignment: center; }
+                                Bar { value: root.viz-fuel; fill: #d29922; horizontal-stretch: 1; y: 9px; }
+                                Text { text: "\{Math.round(root.viz-fuel)}%"; font-size: 10px; color: #e6edf3; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle {
+                            width: 168px; border-radius: 6px; background: #1a2027;
+                            Text {
+                                text: "CABIN \{Math.round(root.hvac-temp-value * 10) / 10} °C · FAN \{Math.round(root.hvac-fan-value)}";
+                                font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center;
+                                color: #9aa4ae;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+
+            // ---- Controls (right) ----
+            Rectangle {
+                background: #101318;
+                border-color: #262c34;
+                border-width: 1px;
+                border-radius: 10px;
+                width: 330px;
                 ScrollView {
                     VerticalLayout {
                         padding: 10px;
@@ -240,14 +586,14 @@ export component AppWindow inherits Window {
                         }
 
                         SectionTitle { text: "HVAC"; }
-                        Text { text: "Temperature"; font-size: 12px; color: #8b949e; }
+                        Text { text: "Temperature"; font-size: 12px; color: #7d8590; }
                         HorizontalLayout {
                             spacing: 6px;
                             Slider { minimum: 16; maximum: 32; value <=> root.hvac-temp-value; horizontal-stretch: 1; }
                             Text { text: "\{Math.round(root.hvac-temp-value * 10) / 10}°C"; width: 52px; color: #e6edf3; vertical-alignment: center; }
                         }
                         Button { text: "Set temperature"; clicked => { root.set-double("Vehicle.Cabin.HVAC.Temperature", root.hvac-temp-value); } }
-                        Text { text: "Fan speed"; font-size: 12px; color: #8b949e; }
+                        Text { text: "Fan speed"; font-size: 12px; color: #7d8590; }
                         HorizontalLayout {
                             spacing: 6px;
                             Slider { minimum: 0; maximum: 8; value <=> root.hvac-fan-value; horizontal-stretch: 1; }
@@ -259,7 +605,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ---- Bottom: last result + event log ----
+        // ---- Last operation result ----
         Rectangle {
             height: 26px;
             border-radius: 6px;
@@ -267,24 +613,41 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 padding-left: 8px;
                 spacing: 6px;
-                Text { text: "Last operation:"; font-size: 12px; color: #8b949e; vertical-alignment: center; }
+                Text { text: "Last operation:"; font-size: 12px; color: #7d8590; vertical-alignment: center; }
                 Text {
                     text: root.last-result; font-size: 12px; vertical-alignment: center;
                     color: root.last-accepted ? #3fb950 : #f85149;
                 }
             }
         }
+
+        // ---- Event log (collapsible strip) ----
         Rectangle {
-            height: 110px;
-            background: #161b22;
-            border-color: #30363d;
+            height: root.log-open ? 150px : 32px;
+            animate height { duration: 150ms; }
+            background: #101318;
+            border-color: #262c34;
             border-width: 1px;
             border-radius: 8px;
             VerticalLayout {
-                padding: 8px;
+                padding: 6px;
                 spacing: 4px;
-                SectionTitle { text: "EVENT LOG"; }
-                ScrollView {
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 8px;
+                    SectionTitle { text: "EVENT LOG"; vertical-alignment: center; }
+                    Text {
+                        text: root.log-lines.length > 0 ? root.log-lines[root.log-lines.length - 1] : "";
+                        font-size: 11px; color: #9aa4ae; vertical-alignment: center;
+                        horizontal-stretch: 1; overflow: elide;
+                        visible: !root.log-open;
+                    }
+                    Button {
+                        text: root.log-open ? "Hide" : "Show";
+                        clicked => { root.log-open = !root.log-open; }
+                    }
+                }
+                if root.log-open: ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
                         alignment: start;

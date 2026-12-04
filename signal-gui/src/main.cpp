@@ -111,6 +111,30 @@ void ApplyUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
   sh->rows->set_row_data(it->second, row);
 
   auto& ui = sh->ui;
+  // Vehicle visualization follows Current (never Target): it shows what
+  // the vehicle is actually doing right now.
+  if (u.has_value) {
+    const std::string& cp = u.path;
+    if (cp == "Vehicle.Speed") {
+      ui->set_viz_speed(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Chassis.SteeringWheel.Angle") {
+      ui->set_viz_steering(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Powertrain.Throttle.Request") {
+      ui->set_viz_throttle(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Chassis.Brake.PedalPosition") {
+      ui->set_viz_brake(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Powertrain.Engine.Speed") {
+      ui->set_viz_rpm(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Powertrain.Engine.IsRunning") {
+      ui->set_viz_engine_running(u.value.b);
+    } else if (cp == "Vehicle.Powertrain.FuelSystem.Level") {
+      ui->set_viz_fuel(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.TraveledDistance") {
+      ui->set_viz_odometer(static_cast<float>(u.value.AsNumber()));
+    } else if (cp == "Vehicle.Exterior.AirTemperature") {
+      ui->set_viz_ext_temp(static_cast<float>(u.value.AsNumber()));
+    }
+  }
   // Control-panel state follows the accepted Target when present, else Current.
   const SignalValue& shown = u.has_target ? u.target : u.value;
   bool has_shown = u.has_target || u.has_value;
