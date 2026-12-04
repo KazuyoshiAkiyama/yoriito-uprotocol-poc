@@ -59,6 +59,7 @@ scripts/run-demo.sh          # デモ
 scripts/run-demo.sh --check  # 検証モード（ctest の integration-demo と同じ）
 POC_L1=tcp scripts/run-demo.sh --check    # L1 を素の TCP に（mqtt も同様）
 scripts/run-l1-matrix.sh     # zenoh / tcp / mqtt / 混在 を順に検証して表を出す
+scripts/run-net-bench.sh     # 通信経路を通した性能計測（約 15 分）
 ```
 
 個別起動（リポジトリ直下で。起動順は任意、リンクは自動で再接続する）：
@@ -104,3 +105,5 @@ ctest --test-dir build --output-on-failure
   AUTOSAR CP 移植メモ、プラントの GLB 車体、GUI の視点切り替え
 - [docs/l1-swap.md](docs/l1-swap.md) — L1 の差し替え（zenoh-pico／TCP／MQTT 5）：
   継ぎ目の位置、各 L1 の実装、切り替え方、作業中に見つかった問題
+- [docs/performance.md](docs/performance.md) — 通信経路を通した性能評価
+  （前提条件、測定設計、L1 別の結果表、読み取り）

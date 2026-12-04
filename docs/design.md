@@ -65,7 +65,7 @@ WireMessage の `source`/`sink` が権威（authority）、`signal_path` が Res
   `transport_port::ILink` を置き、zenoh-pico に加えて素の TCP と MQTT 5 の L1 を
   実装した。同じシナリオが 3 種と混在構成で全 PASS する。上の「zenoh-pico は
   バイトパイプ」という位置づけはそのままで、他の L1 も同じ使い方をしている。
-  詳細は [l1-swap.md](l1-swap.md)。
+  詳細は [l1-swap.md](l1-swap.md)、性能比較は [performance.md](performance.md)。
 - **Transport Port の先**：SOME/IP / gRPC は未実装。L1 として差し込むなら
   ILink、L2 ごと替えるなら ITransport を実装する。実車適用では **uP over SOME/IP を本命**（AUTOSAR の
   ara::com／SOME/IP 資産と親和）とし、Zenoh は HPC・開発環境用と位置づける。
@@ -191,6 +191,7 @@ Owner 単位の sequence と timestamp をすべての更新に付け、重複�
 | transport-port | Transport Port の抽象（WireMessage、ITransport、L1 リンクの ILink）とテスト用 loopback |
 | transport-uprotocol | uP-L2 実装（アドレス、RPC 相関、ルーティング、購読学習）。L1 非依存 |
 | transport-l1 | L1 リンクの実体（zenoh-pico／TCP／MQTT 5）と共通ハンドシェイク |
+| net-bench | 通信経路を通した性能計測ツール |
 | pal | PAL インターフェース、プラント・デバイスチャネルのクライアント、テスト用 FakePal |
 | zone-ecu | Zone Provider＋Local Signal Store＋Local VSS Registry（ゾーン設定で起動） |
 | router | Distributed Router（配送のみ、正本を持たない） |
