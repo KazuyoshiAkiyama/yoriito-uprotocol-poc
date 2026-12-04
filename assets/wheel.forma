@@ -1,0 +1,21 @@
+# One wheel for vehicle-plant, generated with Forma.
+# Centred on its rotation centre, axle along Y (the car's lateral axis in
+# Forma space), radius 350 mm, width 250 mm — matches the plant's physics
+# (wheel radius 0.35 m). The plant instances this model 4x.
+# Regenerate: npx -y forma-3d eval --strict --scene --out assets/wheel.glb assets/wheel.forma
+units("mm")
+
+tire = cyl(350, 250, axis="y")
+  | bevel("outer_rim", 35)
+  | mat("tire", color=(0.04, 0.04, 0.05), metallic=0.0, roughness=0.95)
+
+rim = cyl(190, 256, axis="y")
+  | cut(cyl(148, 300, axis="y"))
+  | mat("rim", color=(0.78, 0.80, 0.83), metallic=0.85, roughness=0.3)
+
+spoke_a = box(330, 254, 54) | mat("rim", color=(0.78, 0.80, 0.83), metallic=0.85, roughness=0.3)
+spoke_b = box(330, 254, 54) | rot(0, 60, 0) | mat("rim", color=(0.78, 0.80, 0.83), metallic=0.85, roughness=0.3)
+spoke_c = box(330, 254, 54) | rot(0, 120, 0) | mat("rim", color=(0.78, 0.80, 0.83), metallic=0.85, roughness=0.3)
+
+hub = cyl(62, 268, axis="y")
+  | mat("rim", color=(0.55, 0.57, 0.60), metallic=0.85, roughness=0.35)

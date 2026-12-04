@@ -1,0 +1,53 @@
+# Car body for vehicle-plant, generated with Forma (https://github.com/wrong-nebula/forma).
+# Forma space: Z-up, length along +X (front = +X), width along Y. Units: mm.
+# Dimensions match the plant's physics footprint: 4.4 m long, 1.8 m wide,
+# wheel radius 0.35 m, axles at |X| = 1.35 m, wheel centres 0.35 m high.
+# Regenerate: npx -y forma-3d eval --strict --scene --out assets/body.glb assets/body.forma
+units("mm")
+
+body = box(4400, 1800, 560, at=(0, 0, 620))
+  | bevel("all", 80)
+  | cut(cyl(430, 2100, axis="y"), at=[(1350, 0, 350), (-1350, 0, 350)])
+  | mat("paint", color=(0.13, 0.36, 0.78), metallic=0.55, roughness=0.32)
+
+skirt = box(1900, 1820, 90, at=(0, 0, 330))
+  | cut(cyl(430, 2100, axis="y"), at=[(1350, 0, 350), (-1350, 0, 350)])
+  | mat("trim", color=(0.10, 0.10, 0.11), metallic=0.2, roughness=0.7)
+
+cabin = box(2000, 1600, 500, at=(-250, 0, 1120))
+  | bevel("all", 140)
+  | mat("glass", color=(0.42, 0.70, 0.90), metallic=0.15, roughness=0.08)
+
+roof = box(1950, 1620, 70, at=(-250, 0, 1400))
+  | bevel("all", 30)
+  | mat("paint", color=(0.13, 0.36, 0.78), metallic=0.55, roughness=0.32)
+
+fin = box(200, 36, 80, at=(-1000, 0, 1465))
+  | mat("paint", color=(0.13, 0.36, 0.78), metallic=0.55, roughness=0.32)
+
+bumper_f = box(140, 1780, 170, at=(2170, 0, 360))
+  | bevel("all", 40)
+  | mat("trim", color=(0.10, 0.10, 0.11), metallic=0.2, roughness=0.7)
+bumper_r = box(140, 1780, 170, at=(-2170, 0, 360))
+  | bevel("all", 40)
+  | mat("trim", color=(0.10, 0.10, 0.11), metallic=0.2, roughness=0.7)
+
+grille = box(60, 950, 130, at=(2195, 0, 470))
+  | mat("trim", color=(0.05, 0.05, 0.06), metallic=0.3, roughness=0.6)
+
+headlight_l = box(70, 440, 130, at=(2195, 590, 660))
+  | mat("lamp", color=(0.98, 0.93, 0.72), metallic=0.1, roughness=0.2)
+headlight_r = box(70, 440, 130, at=(2195, -590, 660))
+  | mat("lamp", color=(0.98, 0.93, 0.72), metallic=0.1, roughness=0.2)
+
+taillight_l = box(70, 440, 120, at=(-2195, 590, 670))
+  | mat("tail", color=(0.72, 0.07, 0.07), metallic=0.1, roughness=0.25)
+taillight_r = box(70, 440, 120, at=(-2195, -590, 670))
+  | mat("tail", color=(0.72, 0.07, 0.07), metallic=0.1, roughness=0.25)
+
+mirror_l = box(150, 130, 100, at=(770, 955, 1150))
+  | bevel("all", 25)
+  | mat("paint", color=(0.13, 0.36, 0.78), metallic=0.55, roughness=0.32)
+mirror_r = box(150, 130, 100, at=(770, -955, 1150))
+  | bevel("all", 25)
+  | mat("paint", color=(0.13, 0.36, 0.78), metallic=0.55, roughness=0.32)

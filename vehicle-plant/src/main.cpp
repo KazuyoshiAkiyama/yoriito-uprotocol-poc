@@ -404,6 +404,77 @@ void PhysicsLoop(Plant& plant) {
 // Car frame: front toward -Z, left side at -X. Units are meters.
 // ---------------------------------------------------------------------------
 
+// GLB car models, generated with Forma from assets/body.forma and
+// assets/wheel.forma (see docs/design.md). Loaded once after InitWindow;
+// when they cannot be found or loaded, rendering falls back to the
+// primitive car below so the plant still works anywhere.
+//
+// GLB frame (measured from the exported files): front toward +X, up +Y,
+// right side at +Z, ground plane at y = 0, units meters. A +90 deg yaw
+// maps it onto the plant frame (front -Z, left -X). The wheel GLB is
+// centred on its rotation centre with its axle along GLB +Z, so the same
+// +90 deg yaw (applied after the spin) puts the axle along plant X.
+Model g_body_model{};
+Model g_wheel_model{};
+bool g_models_loaded = false;
+
+std::string FindAsset(const char* name) {
+  std::vector<std::string> candidates;
+  if (const char* dir = std::getenv("POC_ASSET_DIR")) {
+    candidates.push_back(std::string(dir) + "/" + name);
+  }
+  char exe[4096];
+  const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n > 0) {
+    exe[n] = '\0';
+    std::string dir(exe);
+    dir = dir.substr(0, dir.find_last_of('/'));
+    candidates.push_back(dir + "/../../assets/" + name);  // <root>/build*/vehicle-plant/
+    candidates.push_back(dir + "/../assets/" + name);
+    candidates.push_back(dir + "/assets/" + name);
+  }
+  candidates.push_back(std::string("assets/") + name);
+  candidates.push_back(std::string("../assets/") + name);
+  candidates.push_back(std::string("../../assets/") + name);
+  for (const auto& c : candidates) {
+    if (::access(c.c_str(), R_OK) == 0) return c;
+  }
+  return "";
+}
+
+void LoadCarModels() {
+  const std::string body_path = FindAsset("body.glb");
+  const std::string wheel_path = FindAsset("wheel.glb");
+  if (body_path.empty() || wheel_path.empty()) {
+    std::fprintf(stderr, "vehicle-plant: GLB assets not found, using primitive car\n");
+    return;
+  }
+  g_body_model = LoadModel(body_path.c_str());
+  g_wheel_model = LoadModel(wheel_path.c_str());
+  if (g_body_model.meshCount == 0 || g_wheel_model.meshCount == 0) {
+    std::fprintf(stderr, "vehicle-plant: GLB load failed, using primitive car\n");
+    if (g_body_model.meshCount > 0) UnloadModel(g_body_model);
+    if (g_wheel_model.meshCount > 0) UnloadModel(g_wheel_model);
+    g_body_model = Model{};
+    g_wheel_model = Model{};
+    return;
+  }
+  g_models_loaded = true;
+  std::fprintf(stderr, "vehicle-plant: loaded GLB car body=%s wheel=%s\n",
+               body_path.c_str(), wheel_path.c_str());
+}
+
+void DrawWheelModel(const State& s, float x, float z, bool front) {
+  rlPushMatrix();
+  rlTranslatef(x, 0.35f, z);
+  if (front) rlRotatef(static_cast<float>(s.steering), 0.0f, 1.0f, 0.0f);
+  rlRotatef(static_cast<float>(s.wheel_angle * 180.0 / 3.141592653589793), 1.0f, 0.0f,
+            0.0f);
+  rlRotatef(90.0f, 0.0f, 1.0f, 0.0f);  // GLB axle (Z) -> plant axle (X)
+  DrawModel(g_wheel_model, {0, 0, 0}, 1.0f, WHITE);
+  rlPopMatrix();
+}
+
 void DrawWheel(const State& s, float x, float z, bool front) {
   rlPushMatrix();
   rlTranslatef(x, 0.35f, z);
@@ -451,17 +522,31 @@ void Render(const State& s) {
   const Color kBody = {36, 96, 190, 255};
   const Color kGlass = {120, 190, 235, 190};
 
-  // Body + cabin.
-  DrawCube({0, 0.62f, 0}, 1.8f, 0.55f, 4.4f, kBody);
-  DrawCube({0, 0.42f, -1.55f}, 1.7f, 0.25f, 1.2f, kBody);  // hood slope hint
-  DrawCube({0, 1.12f, 0.25f}, 1.6f, 0.5f, 2.0f, kGlass);   // cabin
-  DrawCube({0, 1.40f, 0.25f}, 1.65f, 0.07f, 2.05f, kBody);  // roof
+  if (g_models_loaded) {
+    // GLB body: +90 deg yaw maps GLB front (+X) onto plant front (-Z).
+    rlPushMatrix();
+    rlRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+    DrawModel(g_body_model, {0, 0, 0}, 1.0f, WHITE);
+    rlPopMatrix();
 
-  // Wheels: front pair yaws with the actual steering angle; all spin.
-  DrawWheel(s, -0.85f, -1.35f, true);
-  DrawWheel(s, 0.85f, -1.35f, true);
-  DrawWheel(s, -0.85f, 1.35f, false);
-  DrawWheel(s, 0.85f, 1.35f, false);
+    // Wheels: front pair yaws with the actual steering angle; all spin.
+    DrawWheelModel(s, -0.85f, -1.35f, true);
+    DrawWheelModel(s, 0.85f, -1.35f, true);
+    DrawWheelModel(s, -0.85f, 1.35f, false);
+    DrawWheelModel(s, 0.85f, 1.35f, false);
+  } else {
+    // Body + cabin.
+    DrawCube({0, 0.62f, 0}, 1.8f, 0.55f, 4.4f, kBody);
+    DrawCube({0, 0.42f, -1.55f}, 1.7f, 0.25f, 1.2f, kBody);  // hood slope hint
+    DrawCube({0, 1.12f, 0.25f}, 1.6f, 0.5f, 2.0f, kGlass);   // cabin
+    DrawCube({0, 1.40f, 0.25f}, 1.65f, 0.07f, 2.05f, kBody);  // roof
+
+    // Wheels: front pair yaws with the actual steering angle; all spin.
+    DrawWheel(s, -0.85f, -1.35f, true);
+    DrawWheel(s, 0.85f, -1.35f, true);
+    DrawWheel(s, -0.85f, 1.35f, false);
+    DrawWheel(s, 0.85f, 1.35f, false);
+  }
 
   // Headlights: emissive front lamp boxes; HighBeam adds light cones.
   const bool lights_on = s.headlight != "Off";
@@ -572,8 +657,13 @@ int main(int argc, char** argv) {
 
   InitWindow(1280, 720, "vehicle-plant");
   SetTargetFPS(60);
+  LoadCarModels();
   while (!WindowShouldClose()) {
     Render(plant.Snapshot());
+  }
+  if (g_models_loaded) {
+    UnloadModel(g_body_model);
+    UnloadModel(g_wheel_model);
   }
   CloseWindow();
   g_running.store(false);

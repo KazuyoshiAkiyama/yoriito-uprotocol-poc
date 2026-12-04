@@ -217,3 +217,33 @@ scripts/run-demo.sh            # プラント＋Router＋ECU＋hpc-app シナリ
 ```
 
 個別起動は README を参照。
+
+## 11. プラントの車体モデル（GLB アセット）
+
+vehicle-plant の 3D 車体は、Forma（AI エージェント向けの pure-Rust ヘッドレス
+3D モデリングエンジン、GPL-3.0）で生成した GLB アセットを使う。Forma は
+ツールとしてのみ使い、生成された GLB はその出力物である。アセットが
+見つからない／読み込めない場合は、従来の raylib プリミティブ描画に
+フォールバックする（物理・挙動はどちらでも同一）。
+
+- `assets/body.forma` → `assets/body.glb`：セダン型ボディ（ベベル付き
+  ロワーボディ、ガラスキャビン、ルーフ、バンパー、グリル、ヘッド／
+  テールライト、ミラー、シャークフィン）。ホイールアーチは実ホイール
+  位置に合わせて切り抜いてある
+- `assets/wheel.forma` → `assets/wheel.glb`：回転中心にセンタリングした
+  ホイール 1 本（タイヤ＋リム＋スポーク＋ハブ）。プラントが 4 本に
+  インスタンス化し、速度で回転させ、前輪はステアリング角でヨーさせる
+- 寸法はプラントの物理フットプリントに一致（全長 4.4 m、全幅 1.8 m、
+  ホイール半径 0.35 m、ホイールベース ±1.35 m）
+- GLB は前方 +X・上 +Y のため、プラント座標系（前方 −Z）へは描画時に
+  Y 軸 +90° 回転で合わせている
+
+再生成:
+
+```sh
+npx -y forma-3d eval --strict --scene --out assets/body.glb assets/body.forma
+npx -y forma-3d eval --strict --scene --out assets/wheel.glb assets/wheel.forma
+```
+
+アセットの探索は `POC_ASSET_DIR` 環境変数で上書きでき、未指定時は
+実行ファイル位置からの相対パスとカレントディレクトリの `assets/` を探す。
