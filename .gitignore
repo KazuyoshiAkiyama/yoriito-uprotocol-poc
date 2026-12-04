@@ -1,5 +1,4 @@
 build/
-build-gui/
-build-full/
+build-*/
 .deps/
 *.log

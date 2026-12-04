@@ -418,6 +418,52 @@ Model g_body_model{};
 Model g_wheel_model{};
 bool g_models_loaded = false;
 
+// Camera. By default it orbits slowly; --camera-azimuth pins it (degrees,
+// 0 = straight behind the car, 90 = right side, 180 = straight ahead,
+// 270 = left side), which is what the documentation screenshots use.
+bool g_camera_fixed = false;
+double g_camera_azimuth_deg = 0.0;
+double g_camera_distance = 9.0;
+double g_camera_height = 3.5;
+
+// Directional (lambert) lighting for the GLB models. raylib's default
+// shader is unlit, which renders the single-colour body as a flat blob and
+// hides the wheel arches. If the shader fails to compile, raylib hands back
+// its default shader and the car is simply drawn unlit as before.
+Shader g_lit_shader{};
+bool g_lit_shader_loaded = false;
+
+const char* kLitVertexShader = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec3 vertexNormal;
+in vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 matNormal;
+out vec3 fragNormal;
+out vec4 fragColor;
+void main() {
+  fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
+  fragColor = vertexColor;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+
+const char* kLitFragmentShader = R"(#version 330
+in vec3 fragNormal;
+in vec4 fragColor;
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+void main() {
+  vec3 n = normalize(fragNormal);
+  // Key light from above / front-left, plus a weak fill from the other side.
+  float key = max(dot(n, normalize(vec3(-0.45, 0.80, -0.40))), 0.0);
+  float fill = max(dot(n, normalize(vec3(0.60, 0.25, 0.75))), 0.0);
+  float light = 0.42 + 0.62 * key + 0.16 * fill;
+  finalColor = vec4(colDiffuse.rgb * fragColor.rgb * light, colDiffuse.a * fragColor.a);
+}
+)";
+
 std::string FindAsset(const char* name) {
   std::vector<std::string> candidates;
   if (const char* dir = std::getenv("POC_ASSET_DIR")) {
@@ -460,6 +506,14 @@ void LoadCarModels() {
     return;
   }
   g_models_loaded = true;
+  g_lit_shader = LoadShaderFromMemory(kLitVertexShader, kLitFragmentShader);
+  g_lit_shader_loaded = g_lit_shader.id != rlGetShaderIdDefault();
+  if (g_lit_shader_loaded) {
+    for (int i = 0; i < g_body_model.materialCount; ++i) g_body_model.materials[i].shader = g_lit_shader;
+    for (int i = 0; i < g_wheel_model.materialCount; ++i) g_wheel_model.materials[i].shader = g_lit_shader;
+  } else {
+    std::fprintf(stderr, "vehicle-plant: lighting shader unavailable, drawing GLB car unlit\n");
+  }
   std::fprintf(stderr, "vehicle-plant: loaded GLB car body=%s wheel=%s\n",
                body_path.c_str(), wheel_path.c_str());
 }
@@ -496,9 +550,12 @@ void DrawWheel(const State& s, float x, float z, bool front) {
 void Render(const State& s) {
   const double t = s.elapsed;
   Camera3D camera{};
-  const double orbit = t * 0.08 + 2.4;  // slow orbit, starting at front-right 3/4
-  camera.position = {static_cast<float>(std::sin(orbit) * 9.0), 3.5f,
-                     static_cast<float>(std::cos(orbit) * 9.0)};
+  // Slow orbit starting at the front-right 3/4, or a pinned azimuth.
+  const double orbit = g_camera_fixed ? g_camera_azimuth_deg * 3.141592653589793 / 180.0
+                                      : t * 0.08 + 2.4;
+  camera.position = {static_cast<float>(std::sin(orbit) * g_camera_distance),
+                     static_cast<float>(g_camera_height),
+                     static_cast<float>(std::cos(orbit) * g_camera_distance)};
   camera.target = {0.0f, 0.8f, 0.0f};
   camera.up = {0.0f, 1.0f, 0.0f};
   camera.fovy = 45.0f;
@@ -530,10 +587,13 @@ void Render(const State& s) {
     rlPopMatrix();
 
     // Wheels: front pair yaws with the actual steering angle; all spin.
-    DrawWheelModel(s, -0.85f, -1.35f, true);
-    DrawWheelModel(s, 0.85f, -1.35f, true);
-    DrawWheelModel(s, -0.85f, 1.35f, false);
-    DrawWheelModel(s, 0.85f, 1.35f, false);
+    // Track: the GLB body is 1.8 m wide and the wheel 0.25 m, so wheel
+    // centres at +-0.78 m put the tyre's outer face flush with the body
+    // side (the primitive car's +-0.85 m would stick out of the arches).
+    DrawWheelModel(s, -0.78f, -1.35f, true);
+    DrawWheelModel(s, 0.78f, -1.35f, true);
+    DrawWheelModel(s, -0.78f, 1.35f, false);
+    DrawWheelModel(s, 0.78f, 1.35f, false);
   } else {
     // Body + cabin.
     DrawCube({0, 0.62f, 0}, 1.8f, 0.55f, 4.4f, kBody);
@@ -583,9 +643,10 @@ void Render(const State& s) {
   DrawCube({0, 0.18f, 0}, 0.065f, 0.2f, 0.9f, kGlass);
   rlPopMatrix();
 
-  // Trunk lid: hinge at its front edge (z = 1.25), rear edge lifts.
+  // Trunk lid: hinge at its front edge (z = 1.25), rear edge lifts. Closed,
+  // it rests on the rear deck (deck top y = 0.90, lid 0.07 thick).
   rlPushMatrix();
-  rlTranslatef(0.0f, 1.02f, 1.25f);
+  rlTranslatef(0.0f, 0.94f, 1.25f);
   rlRotatef(static_cast<float>(-55.0 * s.trunk_fraction), 1.0f, 0.0f, 0.0f);
   rlTranslatef(0.0f, 0.0f, 0.45f);
   DrawCube({0, 0, 0}, 1.5f, 0.07f, 0.9f, kBody);
@@ -625,11 +686,28 @@ void Render(const State& s) {
 int main(int argc, char** argv) {
   int port = 9600;
   int dump_seconds = 0;
+  std::string screenshot_path;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       port = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--dump-state") == 0 && i + 1 < argc) {
       dump_seconds = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--camera-azimuth") == 0 && i + 1 < argc) {
+      g_camera_fixed = true;
+      g_camera_azimuth_deg = std::atof(argv[++i]);
+    } else if (std::strcmp(argv[i], "--camera-distance") == 0 && i + 1 < argc) {
+      g_camera_distance = std::atof(argv[++i]);
+    } else if (std::strcmp(argv[i], "--camera-height") == 0 && i + 1 < argc) {
+      g_camera_height = std::atof(argv[++i]);
+    } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
+      // Render a few frames, write a PNG of the window, exit (docs / CI).
+      screenshot_path = argv[++i];
+    } else {
+      std::fprintf(stderr,
+                   "usage: vehicle-plant [--port N] [--dump-state SECONDS]\n"
+                   "         [--camera-azimuth DEG] [--camera-distance M] [--camera-height M]\n"
+                   "         [--screenshot FILE.png]\n");
+      return 2;
     }
   }
 
@@ -658,11 +736,20 @@ int main(int argc, char** argv) {
   InitWindow(1280, 720, "vehicle-plant");
   SetTargetFPS(60);
   LoadCarModels();
+  int frames = 0;
   while (!WindowShouldClose()) {
     Render(plant.Snapshot());
+    if (!screenshot_path.empty() && ++frames == 30) {
+      Image shot = LoadImageFromScreen();
+      const bool ok = ExportImage(shot, screenshot_path.c_str());
+      UnloadImage(shot);
+      std::fprintf(stderr, "vehicle-plant: screenshot %s %s\n", screenshot_path.c_str(),
+                   ok ? "written" : "FAILED");
+      break;
+    }
   }
   if (g_models_loaded) {
-    UnloadModel(g_body_model);
+    UnloadModel(g_body_model);  // also releases the shader shared via materials
     UnloadModel(g_wheel_model);
   }
   CloseWindow();

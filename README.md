@@ -35,7 +35,10 @@ Owner 割当は VSS ブランチ × 物理配置（燃料残量はタンク位�
 ## ビルド
 
 依存：CMake 3.28+、C++17 コンパイラ、protobuf、msgpack、nlohmann-json
-（Ubuntu では `protobuf-compiler libprotobuf-dev libmsgpack-dev nlohmann-json3-dev`）。
+（Ubuntu では `protobuf-compiler libprotobuf-dev libmsgpack-cxx-dev nlohmann-json3-dev`、
+描画系に `libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev
+libxcursor-dev libxi-dev libxkbcommon-dev libfontconfig1-dev`、MQTT の L1 を使うなら
+`libmosquitto-dev mosquitto`）。
 zenoh-pico と raylib はソース取得して一緒にビルドする。Slint は signal-gui の
 CMake が FetchContent で取得する（内部で Rust ツールチェーンを使用）。
 
