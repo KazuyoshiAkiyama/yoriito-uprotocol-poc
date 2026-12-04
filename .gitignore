@@ -2,3 +2,4 @@ build/
 build-*/
 .deps/
 *.log
+.verify-evidence/

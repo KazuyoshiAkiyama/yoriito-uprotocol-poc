@@ -217,14 +217,32 @@ Owner 単位の sequence と timestamp をすべての更新に付け、重複�
 ## 10. ビルドと実行
 
 ```sh
-scripts/fetch-deps.sh          # zenoh-pico / raylib を .deps/ に取得
-cmake -B build                 # Slint は FetchContent で取得（signal-gui）
+scripts/fetch-deps.sh          # zenoh-pico / raylib / Slint 事前ビルド版を .deps/ に取得
+cmake -B build                 # Slint は FetchContent で展開（signal-gui）
 cmake --build build -j4
 ctest --test-dir build         # 単体＋結合テスト
 scripts/run-demo.sh            # プラント＋Router＋ECU＋hpc-app シナリオを一括起動
 ```
 
 個別起動は README を参照。
+
+Slint の事前ビルド版（tar.gz）は `scripts/fetch-deps.sh` が curl で `.deps/` に
+取得し、`signal-gui/CMakeLists.txt` はそのファイルがあればそれを使う（SHA256 の
+照合は CMake が行う。ファイルが無ければ従来どおり CMake が URL から取得する）。
+こうした理由は、クリーン環境の検証で configure がこの取得の途中で止まり続けた
+ことにある。切り分けの結果は次のとおり。
+
+- 止まった cmake は、リダイレクト先 `release-assets.githubusercontent.com:443` への
+  `CONNECT` をプロキシへ送ったあと、応答を待ち続けていた（strace で確認。tar.gz は
+  0 バイトのまま）。`github.com` と `codeload.github.com` への `CONNECT` には応答が
+  あるので、raylib の取得は cmake からでも成功する。
+- 同じ `CONNECT`（バイト列も認証情報も同一）を `/usr/bin/curl` が送ると 0.2 秒ほどで
+  `200` が返る。`/usr/bin/curl` を別のパスへコピーして実行すると、cmake と同じく
+  応答が無い。Python の生ソケットからも応答が無い。交互に繰り返しても結果は
+  変わらなかった。
+- したがって原因は、この環境の egress プロキシがこのホストへの接続を
+  `/usr/bin/curl` にしか通さないことである。一時的な通信断ではないので、
+  タイムアウトや再試行では直らない。
 
 ## 11. プラントの車体モデル（GLB アセット）
 
@@ -311,3 +329,11 @@ SIDE のピッチと車輪回転は Signal ではなく、Current（スロット
 ヘッドレスで起動し、`hpc-app --set <VSS パス>=<値>` で前照灯ロー・尾灯・
 左インジケーター・ドア開・トランク開・ワイパー Low・操舵 25° の姿勢を作ってから
 各視点を撮る）。
+
+書体は Inter に固定してある（`signal-gui/ui/fonts/` に同梱し、`app.slint` の
+`default-font-family` で指定、`SLINT_EMBED_RESOURCES embed-files` で実行ファイルに
+埋め込む）。固定する前は書体を指定しておらず、ホストの既定 sans-serif で描画して
+いた。その結果、上の 4 枚を撮ったマシンと既定書体が違うホスト（`fc-match
+sans-serif` が Noto Sans を返す環境）では、車両の描画は同じでも文字の幅と位置が
+ずれ、docs の画像との RMSE が約 0.12 になった（既定書体だけを変更した比較:
+Noto Sans 0.120、Liberation Sans 0.116、Inter 0.020）。

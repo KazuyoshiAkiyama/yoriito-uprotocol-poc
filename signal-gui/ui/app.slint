@@ -11,6 +11,11 @@
 // event log collapses to a strip. Clicking a part of the car (lamps, door,
 // trunk, indicators) issues the matching SetTarget.
 import { Button, Slider, ScrollView } from "std-widgets.slint";
+// The typeface is bundled and pinned so the window renders the same on every
+// host instead of following the host's default sans-serif (the screenshots in
+// docs/ were taken with Inter).
+import "fonts/Inter-Regular.otf";
+import "fonts/Inter-Bold.otf";
 
 export struct SignalRow {
     name: string,
@@ -52,6 +57,7 @@ export component AppWindow inherits Window {
     min-width: 1150px;
     min-height: 760px;
     background: #0b0d10;
+    default-font-family: "Inter";
 
     in property <[SignalRow]> signals;
     in property <[string]> log-lines;
