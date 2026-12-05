@@ -1,0 +1,13 @@
+diff --git a/src/transport/unicast/read.c b/src/transport/unicast/read.c
+index ba9c553..e515e07 100644
+--- a/src/transport/unicast/read.c
++++ b/src/transport/unicast/read.c
+@@ -266,6 +266,8 @@ static int _z_unicast_peer_read(_z_transport_unicast_t *ztu, _z_transport_peer_u
+                         _z_zbuf_copy_bytes(&peer->flow_buff, &ztu->_common._zbuf);
+                         return _Z_UNICAST_PEER_READ_STATUS_PENDING_DATA;
+                     }
++                    // The whole message arrived with the second size byte: back to frame boundaries
++                    peer->flow_state = _Z_FLOW_STATE_INACTIVE;
+                     break;
+                 case _Z_FLOW_STATE_PENDING_DATA:
+                     read_size = _z_link_socket_recv_zbuf(ztu->_common._link, &peer->flow_buff, peer->_socket);

@@ -4,6 +4,19 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p .deps
 [ -d .deps/zenoh-pico ] || git clone --depth 1 https://github.com/eclipse-zenoh/zenoh-pico.git .deps/zenoh-pico
+# zenoh-pico's peer-mode stream reader loses the frame boundary when a TCP read
+# ends between the two bytes of a message length and the next read completes
+# the message; the link then goes silent (powertrain-route RPC timeouts under
+# load, see tests/REPRO.md). The patch is applied once; when it no longer
+# applies, upstream has changed that code and the patch needs another look.
+ZP_PATCH=$PWD/scripts/patches/zenoh-pico-stream-size-split.patch
+if git -C .deps/zenoh-pico apply --reverse --check "$ZP_PATCH" 2>/dev/null; then
+  :
+elif git -C .deps/zenoh-pico apply "$ZP_PATCH"; then
+  echo "zenoh-pico: applied $(basename "$ZP_PATCH")"
+else
+  echo "warning: $(basename "$ZP_PATCH") does not apply to this zenoh-pico; building it unpatched"
+fi
 if [ ! -f .deps/raylib/CMakeLists.txt ]; then
   rm -rf .deps/raylib .deps/raylib-5.5
   # Release tarball first (fast); some networks/proxies only allow git, so

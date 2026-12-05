@@ -1,0 +1,29 @@
+{
+  "powertrain_rpc_timeout": {
+    "reproduced": true,
+    "fixed": true,
+    "trials": 18,
+    "failures": 10,
+    "conditions": "tests/repro_campaign.sh stress on unpatched zenoh-pico 60306bc (build without scripts/patches/zenoh-pico-stream-size-split.patch), 2026-12-05, 4 cores, fresh stack after a failed trial. zenoh L1: 5 x (16 threads x 5000 RPCs) 3 failed; 3 x (64 threads x 2000) 3 failed; 3 x (16 x 5000 with 4 CPU-hog processes) 1 failed; 3 x (two clients, 16 x 5000 each) 3 failed. tcp L1: 2 x (16 x 5000) 0 failed. mqtt L1: 2 x (16 x 5000) 0 failed. A trial fails when at least one RPC gets no response within the 3000 ms Signal API timeout.",
+    "duration_min": 26.8,
+    "test": "tests/stress_powertrain_rpc.sh",
+    "cause": "zenoh-pico peer-mode stream reader (src/transport/unicast/read.c): when a TCP read ends between the two bytes of a message length and the next read completes the message, flow_state stays PENDING_SIZE, the following length is misread and the link goes silent in that direction.",
+    "fix": "scripts/patches/zenoh-pico-stream-size-split.patch, applied by scripts/fetch-deps.sh",
+    "after_fix": {
+      "trials": 18,
+      "failures": 0,
+      "conditions": "the same 18 trials (tests/repro_campaign.sh stress) on the patched build, run directly after the unpatched campaign on the same machine; 792 s"
+    },
+    "other_runs": "Campaigns of earlier sessions on 2026-12-05 also reproduced the timeout on the unpatched build, but their logs were lost in a machine restart, so they are not counted here. trials, failures and duration_min cover only the two campaigns above (817 s unpatched + 792 s patched)."
+  },
+  "zone_ecu_shutdown_hang": {
+    "reproduced": false,
+    "fixed": null,
+    "trials": 21,
+    "failures": 0,
+    "conditions": "tests/repro_campaign.sh shutdown, 2026-12-05, patched build, zenoh L1, 4 cores, 21 trials: SIGTERM to all 10 processes of a fresh stack, limit 10 s, 3 trials per situation: idle, after a scenario, under RPC load, plant killed 2 s earlier, routers SIGKILLed 1 s earlier, 1.5 s after ECU start; plus 3 x scripts/run-demo.sh --check with its own cleanup (limit 120 s, returned after 18 to 21 s). Slowest exit after SIGTERM: 0.8 s.",
+    "duration_min": 4.5,
+    "test": "tests/shutdown_stack.sh",
+    "other_runs": "Earlier sessions ran the same 21 trials twice without a hang; their logs were lost in a machine restart and they are not counted here."
+  }
+}

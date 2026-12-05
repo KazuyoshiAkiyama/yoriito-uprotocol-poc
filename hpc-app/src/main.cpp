@@ -43,6 +43,39 @@ static bool WaitSpeedAbove(SignalClient& client, double kmh, int timeout_ms) {
   return false;
 }
 
+// The scenario's starting point: stopped, throttle 0, EPB engaged, gear P,
+// steering centred. This is the plant's power-on state, but the scenario must
+// not take it for granted: an earlier run (or any other client) may have left
+// the vehicle in D with the EPB released. Every step goes through the Signal
+// API and is confirmed on Current, i.e. on what the plant reports back.
+static bool WaitCurrent(SignalClient& client, const char* path, int timeout_ms,
+                        bool (*reached)(const SignalUpdate&)) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  while (std::chrono::steady_clock::now() < deadline) {
+    SignalUpdate u;
+    if (client.GetCurrent(path, u, 1000) && u.has_value && reached(u)) return true;
+    Sleep(100);
+  }
+  return false;
+}
+
+static bool ParkVehicle(SignalClient& client) {
+  bool ok = client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(0.0)).accepted;
+  ok = client.SetTarget("Vehicle.Chassis.Brake.ParkingBrake.IsEngaged", SignalValue::Bool(true)).accepted && ok;
+  // The EPB brings the vehicle to rest; P is only accepted once it stands.
+  ok = WaitCurrent(client, "Vehicle.Speed", 10000,
+                   [](const SignalUpdate& u) { return u.value.d == 0.0; }) && ok;
+  ok = client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("P")).accepted && ok;
+  ok = client.SetTarget("Vehicle.Chassis.SteeringWheel.Angle", SignalValue::Double(0.0)).accepted && ok;
+  ok = WaitCurrent(client, "Vehicle.Powertrain.Transmission.SelectedGear", 3000,
+                   [](const SignalUpdate& u) { return u.value.s == "P"; }) && ok;
+  ok = WaitCurrent(client, "Vehicle.Chassis.Brake.ParkingBrake.IsEngaged", 3000,
+                   [](const SignalUpdate& u) { return u.value.b; }) && ok;
+  ok = WaitCurrent(client, "Vehicle.Chassis.SteeringWheel.Angle", 3000,
+                   [](const SignalUpdate& u) { return u.value.d == 0.0; }) && ok;
+  return ok;
+}
+
 int main(int argc, char** argv) {
   std::string config_path = "configs/hpc-app.conf";
   std::string probe_path;
@@ -122,6 +155,9 @@ int main(int argc, char** argv) {
   uint64_t sub_gear = client.SubscribeCurrent("Vehicle.Powertrain.Transmission.SelectedGear", sub_cb);
   Check(sub_speed != 0 && sub_gear != 0, "SubscribeCurrent speed + gear");
 
+  // 0) Establish the starting point instead of assuming a freshly started plant.
+  Check(ParkVehicle(client), "vehicle parked: stopped, gear P, EPB engaged, steering centred");
+
   SignalUpdate u;
   bool ok = client.GetCurrent("Vehicle.Speed", u);
   std::printf("GetCurrent Vehicle.Speed -> %s (%s)\n", u.has_value ? u.value.ToString().c_str() : "(none)",
@@ -190,10 +226,8 @@ int main(int argc, char** argv) {
   PrintResult("SetTarget", "Headlights=LowBeam", r);
   Check(r.accepted, "headlights LowBeam accepted");
 
-  // 9) Stop the vehicle again and tidy up.
-  client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(0.0));
-  Sleep(1500);
-  client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("P"));
+  // 9) Leave the vehicle the way the scenario found it.
+  Check(ParkVehicle(client), "vehicle parked again at the end");
   client.Unsubscribe(sub_speed);
   client.Unsubscribe(sub_gear);
 
