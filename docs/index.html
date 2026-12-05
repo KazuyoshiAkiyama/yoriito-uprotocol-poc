@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yoriito × uProtocol PoC — アーキテクチャ変更・提案・トレードオフ解説</title>
+<style>
+  :root{
+    --ink:#1c2430; --muted:#5b6a7a; --line:#d8dee6; --bg:#f6f7f9; --card:#fff;
+    --accent:#0b5fa5; --accent2:#c2510a; --good:#177245; --bad:#b3261e;
+    --chip:#eef3f8; --code:#f0f2f5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+       color:var(--ink);background:var(--bg);line-height:1.75;font-size:15.5px}
+  header{background:#10263d;color:#fff;padding:44px 20px 34px}
+  header .wrap, main, footer .wrap{max-width:1020px;margin:0 auto}
+  header h1{margin:0 0 8px;font-size:27px;line-height:1.35}
+  header p{margin:4px 0;color:#c9d8e6;max-width:760px}
+  header .tag{display:inline-block;background:#1d4e79;color:#dff0ff;border-radius:999px;
+    padding:1px 12px;font-size:12.5px;margin-right:6px}
+  nav.toc{position:sticky;top:0;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);z-index:5}
+  nav.toc .wrap{max-width:1020px;margin:0 auto;padding:8px 20px;display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
+  nav.toc a{color:var(--accent);text-decoration:none}
+  nav.toc a:hover{text-decoration:underline}
+  main{padding:8px 20px 40px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:26px 28px;margin:22px 0}
+  h2{font-size:21px;margin:0 0 6px;padding-bottom:8px;border-bottom:2px solid var(--accent)}
+  h2 .no{color:var(--accent);margin-right:8px}
+  h3{font-size:16.5px;margin:22px 0 6px}
+  p{margin:8px 0}
+  .lead{color:var(--muted)}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:var(--chip)}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  code{background:var(--code);border-radius:4px;padding:0 5px;font-size:.92em;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .vs{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:stretch;margin:16px 0}
+  .vs .box{border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+  .vs .box.before{background:#faf3ef}
+  .vs .box.after{background:#eef6fb}
+  .vs .box h4{margin:0 0 8px;font-size:15px}
+  .vs .arrow{align-self:center;font-size:26px;color:var(--accent)}
+  .vs ul{margin:4px 0 4px 18px;padding:0}
+  .layers{margin:14px 0}
+  .layer{border:1.5px solid #9db8cf;border-radius:8px;background:#f4f9fd;padding:9px 14px;margin:0 auto 0;max-width:760px}
+  .layer b{color:#0b4472}
+  .layer .sub{color:var(--muted);font-size:13.5px}
+  .join{text-align:center;color:var(--accent);font-size:15px;line-height:1.2}
+  .bars{margin:10px 0}
+  .bar-row{display:grid;grid-template-columns:170px 1fr 74px;gap:10px;align-items:center;margin:5px 0;font-size:13.5px}
+  .bar-track{background:#edf0f3;border-radius:4px;height:17px}
+  .bar{height:17px;border-radius:4px;background:var(--accent)}
+  .bar.warn{background:var(--accent2)}
+  .bar-val{font-variant-numeric:tabular-nums;text-align:right}
+  .note{border-left:4px solid var(--accent2);background:#fdf6f1;padding:10px 14px;margin:12px 0;border-radius:0 6px 6px 0}
+  .ok{color:var(--good);font-weight:600}
+  .ng{color:var(--bad);font-weight:600}
+  figure{margin:14px 0;text-align:center}
+  figure img{max-width:100%;border:1px solid var(--line);border-radius:8px}
+  figcaption{color:var(--muted);font-size:13px;margin-top:5px}
+  .shots{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:720px){.shots{grid-template-columns:1fr}.vs{grid-template-columns:1fr}.vs .arrow{transform:rotate(90deg);justify-self:center}
+    .bar-row{grid-template-columns:110px 1fr 64px}}
+  footer{color:var(--muted);font-size:13.5px;padding:0 20px 34px}
+  .small{font-size:13.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Yoriito × uProtocol 分散 Signal PoC<br>アーキテクチャ変更・提案・トレードオフ解説</h1>
+    <p>この PoC が Yoriito のアーキテクチャに何を加え、何を提案し、その代わりに何を受け入れたのかを、
+    実装と検証の一次資料に基づいて説明する。</p>
+    <p>
+      <span class="tag">基準: Yoriito × uProtocol 分散型車載Signalアーキテクチャ提案（2026-12-03）</span>
+      <span class="tag">数値: docs/performance.md ほか実測のみ</span>
+    </p>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#changes">1. 変更点</a>
+  <a href="#proposal">2. 提案／改善</a>
+  <a href="#tradeoffs">3. デメリット／トレードオフ</a>
+  <a href="#design">4. 設計実装の詳細</a>
+  <a href="#findings">5. 検証で分かったこと</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 1. 変更点 ================= -->
+<section id="changes">
+  <h2><span class="no">1</span>変更点：Yoriito のアーキテクチャに何を加えたか</h2>
+  <p class="lead">出発点は現行 Yoriito の構成である。VSS が信号の意味を定義し、VISS（gRPC／Protocol Buffers）が
+  アクセス方法を定義し、中央の Kura が Data Broker として全 Signal の値を集約する。
+  PoC はこの「中央集約」をやめ、責務を Zone ごとに分割した。Signal API の外部契約と VSS の信号モデルは変えていない。</p>
+
+  <div class="vs">
+    <div class="box before">
+      <h4>変更前：現行 Yoriito（Kura 中央 Broker）</h4>
+      <ul>
+        <li>Application → Signal API → VISS Consumer Library</li>
+        <li>gRPC / Protocol Buffers で <b>Kura（VISS Server）</b> へ</li>
+        <li>Kura が VSS Tree・Data Broker・Signal アクセスの中心</li>
+        <li>Producer Library 経由で PAL → 車両ネットワーク／ECU</li>
+        <li>全 Signal の値が中央の 1 点を必須経路として通る</li>
+      </ul>
+    </div>
+    <div class="arrow">→</div>
+    <div class="box after">
+      <h4>変更後：PoC（Zone 分散）</h4>
+      <ul>
+        <li>Application → Signal API（契約は不変）</li>
+        <li>uProtocol（uP-L2）を ECU 間通信に適用</li>
+        <li><b>Zone ECU ごとの Signal Provider / Local Store</b> が担当 Signal の正本を持つ</li>
+        <li><b>Distributed Router</b> は配送だけを行い、値の正本を持たない</li>
+        <li>アクチュエータは <b>PAL の内側</b>に閉じ、ネットワーク上の独立 Endpoint にしない</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>変更項目の一覧</h3>
+  <table>
+    <tr><th style="width:22%">領域</th><th style="width:36%">現行 Yoriito</th><th>PoC での扱い</th></tr>
+    <tr><td>Signal 値の所有</td><td>Kura の Data Broker が中央集約</td>
+        <td>Zone ECU ごとの Signal Provider が Owner となり、Local Signal Store に Current／Target を保持する。Owner は原則 1 つ</td></tr>
+    <tr><td>ECU 間通信</td><td>VISS（gRPC）が Broker へのアクセス手段</td>
+        <td>uProtocol を ECU 間通信の共通メッセージモデルとして採用。Signal API の操作を uP-L2 の RPC／Pub/Sub に対応付けた</td></tr>
+    <tr><td>メッセージ配送</td><td>Broker が配送の中心</td>
+        <td>複数の Router が宛先権威に基づいて転送する。Router は Signal 値の正本を持たず、値の意味を解釈しない</td></tr>
+    <tr><td>アクチュエータの公開範囲</td><td>PAL 経由で Broker に接続</td>
+        <td>アクチュエータは Zone ECU の PAL 内部に閉じ込め、ECU 単位で外部公開する。物理状態の正本は ECU の先のプラント側が持つ</td></tr>
+    <tr><td>Transport（L1）</td><td>gRPC が前提</td>
+        <td>uP-L2 の下の L1 を差し替え可能にした（zenoh-pico／素の TCP／MQTT 5、リンク単位で混在可）。実車では uP over SOME/IP を本命と位置づける</td></tr>
+    <tr><td>検証環境の物理側</td><td>実 ECU／実デバイス</td>
+        <td>3D 表示を持つ vehicle-plant を実センサー／アクチュエータの stand-in とし、物理の正本として振る舞わせる（Signal API の利用者ではない）</td></tr>
+    <tr><td>変えていないもの</td><td colspan="2">Yoriito VSS の Signal Catalog（意味・階層・型）、Signal API の契約
+        （GetCurrent／SetTarget／GetTarget／SubscribeCurrent／Unsubscribe）、Current と Target の区別、
+        「アプリケーションが Current を直接書き換えない」という原則、シリアライズの既定としての Protocol Buffers</td></tr>
+  </table>
+</section>
+
+<!-- ================= 2. 提案／改善 ================= -->
+<section id="proposal">
+  <h2><span class="no">2</span>提案／改善：Yoriito 本体への提案として</h2>
+  <p class="lead">PoC の各変更は、Yoriito 本体への提案として読める形にしてある。いずれも「動いた」だけでなく、
+  検証結果を根拠として添えた。</p>
+
+  <h3>提案 1：Signal の所有権を Zone ECU へ分散する</h3>
+  <p>中央 Broker を配送の必須経路にすると、Broker が全 Signal の可用性と遅延の上限を決める。
+  Owner を Zone ECU に置けば、障害は Owner 単位に閉じ、Zone 内のローカル処理は他 Zone や中央の停止に引きずられない。
+  PoC では Router 停止・Owner 停止・プラント停止の各障害ドメインで挙動を定義し、実スタックで確認した
+  （プラント停止時は担当 Signal が Unavailable になり、古い値を現値として返さない）。</p>
+
+  <h3>提案 2：Router は配送だけを行い、正本を持たない</h3>
+  <p>Router に値の意味を持たせないことで、Router の実装は「宛先権威→次ホップ」の転送と、
+  SubscribeCurrent の通過時に学習する逆経路への Publish ファンアウトに限定される。
+  結果として Router の中継コストは実測で分離でき、L1 側の受け渡しが支配的で Router ロジック自体は軽いことが分かった
+  （§3 の Router 段あたり増分を参照）。</p>
+
+  <h3>提案 3：SetTarget の「受理」と「到達」を分離する</h3>
+  <p>RPC の応答は「要求を受理した」ことだけを意味し、物理到達は Current の変化（購読通知）で確認する。
+  Local Store の Current はプラント報告からだけ更新され、受理した Target が Current に化けることはない。
+  拒否は結果コード＋理由で返す（OUT_OF_RANGE、UNSAFE_STATE、EPB_ENGAGED、UNAVAILABLE 等）。
+  「受理されたのに動いていない」のか「そもそも拒否された」のかが API 上で区別できる。</p>
+
+  <h3>提案 4：L2 の意味論を固定し、L1 を差し替え可能にする</h3>
+  <p>uP-L2 と L1 の間に継ぎ目（<code>transport_port::ILink</code>）を置いたことで、同じバイナリ・同じノード設定・
+  同じシナリオが zenoh-pico／素の TCP／MQTT 5 とリンク混在構成の 4 構成すべてで全 PASS した
+  （デモシナリオ 17/17 チェック ×4 構成、プラント停止後の Unavailable 確認を含む）。
+  Signal API、zone-ecu、router、hpc-app、signal-gui、PAL は L1 を 1 行も知らない
+  （L1 関連の差分は transport 層に閉じている）。Transport 選定を Signal の設計から切り離せる。</p>
+
+  <h3>提案 5：検証可能性を設計に含める</h3>
+  <p>トポロジーは図だけでなくノード設定ファイルが強制する（各ノードは設定に書かれたリンクしか持たない）。
+  転送表も車両構成情報から生成される静的構成を前提とした。クリーン環境でのビルド、ctest 10/10、
+  デモの全構成 PASS、経路を通した性能実測までを再現可能なスクリプトとして残してある。</p>
+</section>
+
+<!-- ================= 3. トレードオフ ================= -->
+<section id="tradeoffs">
+  <h2><span class="no">3</span>デメリット／トレードオフ</h2>
+  <p class="lead">分散化は無料ではない。ここに挙げる数値はすべて <code>docs/performance.md</code> の実測で、
+  前提は「同一マシン内のプロセス間通信（loopback）、2 vCPU の VM、各ケース 1 回の実行」である。
+  実ネットワークや実 ECU の数値ではない。</p>
+
+  <h3>3.1 ホップ数に比例して遅延が増える</h3>
+  <p>中央集約では 1 往復で済む呼び出しが、Zone 分散では Router の段数だけ往復路が伸びる。
+  RPC 往復レイテンシ p50（小メッセージ 77 B、protobuf、µs）：</p>
+  <div class="bars">
+    <div class="bar-row"><span>TCP 直結</span><div class="bar-track"><div class="bar" style="width:16%"></div></div><span class="bar-val">89 µs</span></div>
+    <div class="bar-row"><span>TCP Router 1 段</span><div class="bar-track"><div class="bar" style="width:28%"></div></div><span class="bar-val">157 µs</span></div>
+    <div class="bar-row"><span>TCP Router 2 段</span><div class="bar-track"><div class="bar" style="width:39%"></div></div><span class="bar-val">218 µs</span></div>
+    <div class="bar-row"><span>zenoh（専用スレッド）2 段</span><div class="bar-track"><div class="bar warn" style="width:73%"></div></div><span class="bar-val">412 µs</span></div>
+    <div class="bar-row"><span>MQTT QoS 0 2 段</span><div class="bar-track"><div class="bar warn" style="width:100%"></div></div><span class="bar-val">564 µs</span></div>
+  </div>
+  <p>Router 1 段あたりの増分（RPC 往復 p50）は L1 によって約 3 倍違う：素の TCP で約 65 µs、
+  zenoh-pico inline 送信で約 88 µs、zenoh-pico（専用送信スレッド）で約 146 µs、MQTT で約 170〜200 µs。
+  増分には Router の処理と、増えたリンク 1 本ぶんの L1 往復の両方が入る。支配的なのは Router のロジックではなく
+  L1 とスレッド間の受け渡しである。それでも絶対値としては、どの L1 でも Router 2 段の RPC p50 は 1 ms 未満に収まる
+  （実スタックで Signal API 経由の GetCurrent／SetTarget も同水準）。</p>
+
+  <h3>3.2 zenoh 送信方式：堅牢性と遅延の引き換え</h3>
+  <table>
+    <tr><th style="width:24%">方式</th><th style="width:26%">RPC p50（直結／2 段）</th><th>性質</th></tr>
+    <tr><td>専用送信スレッド（既定）</td><td class="num">121 µs / 412 µs</td>
+      <td>相手プロセスが終了した直後のセッションへの送信で zenoh-pico が固まる事象への対策。
+      送信をリンクごとの専用スレッドに逃がし、中継先が死んでも Router の受信スレッドは止まらない</td></tr>
+    <tr><td>インライン送信（<code>POC_ZENOH_INLINE_SEND=1</code>）</td><td class="num">88 µs / 263 µs</td>
+      <td>受け渡しが無いぶん速い（2 段で約 1.6 倍）。ただし送信が固まると呼び出し側スレッドごと止まる。
+      既定にはしていない</td></tr>
+  </table>
+  <p>どちらを既定にするかは未決定のままである。PoC では堅牢性を取って専用スレッドを既定にし、
+  性能を優先する場合は環境変数で戻せるようにしてある。</p>
+
+  <h3>3.3 MQTT を L1 に使う場合の注意</h3>
+  <ul>
+    <li>各ホップがブローカーを経由するため、TCP の約 1.9〜2.6 倍の遅延になる。ブローカー自体が追加の単一障害点にもなる。</li>
+    <li><b>QoS 1 は無制限送出で 8.6〜16.7 % を欠落した。</b>「少なくとも 1 回」の保証があっても、
+      ブローカー側の送信待ちキューが溢れれば捨てられる（mosquitto の <code>max_queued_messages</code> 既定値 1000 に
+      当たったとみられるが、設定を変えての確認はしていない）。QoS の名前から期待される挙動と違うので、
+      ブローカー設定込みの評価が要る。</li>
+    <li>ブローカーの Nagle 設定（<code>set_tcp_nodelay</code>）の有無で QoS 1 の RPC が約 11 往復/s と
+      約 1,800 往復/s まで変わった。L1 の評価はライブラリ単体では完結しない。</li>
+  </ul>
+
+  <h3>3.4 構造・運用面のコスト</h3>
+  <ul>
+    <li><b>経路は静的構成である。</b>Router の転送表は設定ファイルが与える。代替経路への自動迂回は無いので、
+      Router 停止時はその配下への経路が切れる（Zone 内ローカル処理は継続する）。回復は Router 再起動と
+      HELLO 再ハンドシェイク、購読はアプリ側の再 Subscribe による再学習が前提。</li>
+    <li><b>部品点数と設定が増える。</b>Broker 1 点の構成に比べ、Router 群・Zone ECU・リンクごとの L1 設定・
+      車両構成から生成する転送表など、運用対象が分散する。リンク確立も zenoh-pico では中央値 約 620 ms かかる
+      （TCP 約 75 ms、MQTT 約 50 ms）。</li>
+    <li><b>鮮度の管理が購読者側に寄る。</b>Owner 停止時は Publish が止まるため、購読者は sequence と timestamp で
+      鮮度切れを検出する設計にしている。中央 Broker が一括で鮮度を担保する形ではなくなる。</li>
+    <li><b>PoC の範囲の制約。</b>uP-L2 は自前実装であり、公式 up-cpp＋Zenoh Transport の経路は依存構築コストの
+      ため採っていない。uP-L3（Discovery／Subscription Management 等）は未実装で、購読管理は L2 の学習で代替している。
+      SOME/IP／gRPC の L1 も未実装。性能数値は loopback・単一 VM のもので、実車 Ethernet 上の評価はこれからである。</li>
+  </ul>
+</section>
+
+<!-- ================= 4. 設計実装の詳細 ================= -->
+<section id="design">
+  <h2><span class="no">4</span>設計実装の詳細</h2>
+
+  <h3>4.1 レイヤ構成</h3>
+  <div class="layers">
+    <div class="layer"><b>Application</b> <span class="sub">— hpc-app / signal-gui。Signal API（GetCurrent / SetTarget / GetTarget / SubscribeCurrent / Unsubscribe）だけを使う</span></div>
+    <div class="join">▼ Signal API（契約は不変）</div>
+    <div class="layer"><b>signal-api</b> <span class="sub">— Signal API の型とクライアント実装</span></div>
+    <div class="join">▼ transport_port::ITransport（Send / SetHandler / WaitReady）</div>
+    <div class="layer"><b>transport-uprotocol</b> <span class="sub">— uP-L2 自前実装：UUri 的アドレス、RPC 相関、Pub/Sub、購読学習によるルーティング。L1 に依存しない</span></div>
+    <div class="join">▼ transport_port::ILink（Open / SendRaw / ハンドラ）</div>
+    <div class="layer"><b>transport-l1</b> <span class="sub">— L1 の実体：zenoh-pico／素の TCP／MQTT 5。リンク単位で選択</span></div>
+    <div class="join">▼ Router 群が中継し、Zone ECU の Provider へ</div>
+    <div class="layer"><b>zone-ecu / router</b> <span class="sub">— Zone Signal Provider＋Local Store / Distributed Router（配送のみ）</span></div>
+    <div class="join">▼ PAL（IPal）：アクチュエータ駆動と物理状態の報告</div>
+    <div class="layer"><b>vehicle-plant</b> <span class="sub">— 物理プラント（センサー／アクチュエータの代わり）。デバイスチャネルは TCP＋長さ接頭辞付き protobuf</span></div>
+  </div>
+  <p>横断する関心事として Codec Port（signal-codec）がある。Transport 上のすべての WireMessage は Codec で
+  直列化される。既定は Protocol Buffers（代表メッセージで 82 B/msg）、比較用に MessagePack（93 B/msg）と
+  JSON（383 B/msg）を同一インターフェースで差し替え可能にした（2026-12-03 実測）。</p>
+
+  <h3>4.2 トポロジー</h3>
+  <figure>
+  <svg viewBox="0 0 860 330" width="860" role="img" aria-label="トポロジー図" style="max-width:100%;height:auto">
+    <style>
+      .nb{fill:#eef6fb;stroke:#0b5fa5;stroke-width:1.4}
+      .rb{fill:#fdf1e7;stroke:#c2510a;stroke-width:1.4}
+      .eb{fill:#f2f4f6;stroke:#5b6a7a;stroke-width:1.2}
+      .tx{font-size:14px;fill:#1c2430;text-anchor:middle;font-family:sans-serif}
+      .ts{font-size:11.5px;fill:#5b6a7a;text-anchor:middle;font-family:sans-serif}
+      .ln{stroke:#8aa3b8;stroke-width:1.6}
+    </style>
+    <line class="ln" x1="330" y1="70" x2="430" y2="70"/>
+    <rect class="nb" x="180" y="42" width="150" height="56" rx="8"/><text class="tx" x="255" y="66">hpc-app</text><text class="ts" x="255" y="84">シナリオランナー</text>
+    <rect class="rb" x="430" y="42" width="170" height="56" rx="8"/><text class="tx" x="515" y="66">Central Router</text><text class="ts" x="515" y="84">バックボーン集約点</text>
+    <line class="ln" x1="600" y1="70" x2="690" y2="70"/>
+    <rect class="nb" x="690" y="42" width="150" height="56" rx="8"/><text class="tx" x="765" y="66">signal-gui</text><text class="ts" x="765" y="84">Slint GUI</text>
+    <line class="ln" x1="470" y1="98" x2="200" y2="150"/>
+    <line class="ln" x1="515" y1="98" x2="430" y2="150"/>
+    <line class="ln" x1="560" y1="98" x2="660" y2="150"/>
+    <rect class="rb" x="120" y="150" width="160" height="52" rx="8"/><text class="tx" x="200" y="172">Front Router</text><text class="ts" x="200" y="189">front / chassis 担当</text>
+    <rect class="rb" x="350" y="150" width="160" height="52" rx="8"/><text class="tx" x="430" y="172">Powertrain Router</text><text class="ts" x="430" y="189">powertrain 担当</text>
+    <rect class="rb" x="580" y="150" width="160" height="52" rx="8"/><text class="tx" x="660" y="172">Rear Router</text><text class="ts" x="660" y="189">rear 担当</text>
+    <line class="ln" x1="160" y1="202" x2="130" y2="248"/>
+    <line class="ln" x1="240" y1="202" x2="330" y2="248"/>
+    <line class="ln" x1="430" y1="202" x2="430" y2="248"/>
+    <line class="ln" x1="660" y1="202" x2="660" y2="248"/>
+    <rect class="eb" x="60" y="248" width="140" height="52" rx="8"/><text class="tx" x="130" y="270">front-ecu</text><text class="ts" x="130" y="287">Signal 6 件</text>
+    <rect class="eb" x="260" y="248" width="140" height="52" rx="8"/><text class="tx" x="330" y="270">chassis-ecu</text><text class="ts" x="330" y="287">Signal 5 件・2 ホップ</text>
+    <rect class="eb" x="360" y="248" width="140" height="52" rx="8"/><text class="tx" x="430" y="270">powertrain-ecu</text><text class="ts" x="430" y="287">Signal 4 件</text>
+    <rect class="eb" x="590" y="248" width="140" height="52" rx="8"/><text class="tx" x="660" y="270">rear-ecu</text><text class="ts" x="660" y="287">Signal 3 件</text>
+  </svg>
+  <figcaption>階層型トポロジー（central-ecu は Central Router と同じノードで Signal 3 件を所有）。
+  chassis-ecu はエンジンルーム配置のため Front 経由の 2 ホップになる。トポロジーはノード設定ファイルが強制する。</figcaption>
+  </figure>
+
+  <h3>4.3 コンポーネント一覧</h3>
+  <table>
+    <tr><th style="width:20%">コンポーネント</th><th>内容</th></tr>
+    <tr><td><code>signal-api</code></td><td>Signal API の型とクライアント実装（契約そのもの）。21 Signal のカタログに対する Get／Set／Subscribe</td></tr>
+    <tr><td><code>signal-codec</code></td><td>Codec Port：protobuf（既定）／msgpack／json ＋ <code>codec-bench</code></td></tr>
+    <tr><td><code>transport-port</code></td><td>Transport Port の抽象（WireMessage、ITransport、L1 リンクの ILink）とテスト用 loopback</td></tr>
+    <tr><td><code>transport-uprotocol</code></td><td>uP-L2 実装（アドレス、RPC 相関、ルーティング、購読学習）。L1 非依存。zenoh-pico はリンク毎のバイトパイプとしてのみ使う</td></tr>
+    <tr><td><code>transport-l1</code></td><td>L1 リンクの実体（zenoh-pico／TCP／MQTT 5）と共通ハンドシェイク（HELLO／HELLO_ACK、起動順序に依存しない再試行）</td></tr>
+    <tr><td><code>net-bench</code></td><td>通信経路を通した性能計測ツール（§3 の数値の出所）</td></tr>
+    <tr><td><code>pal</code></td><td>PAL インターフェース、プラント・デバイスチャネルのクライアント、テスト用 FakePal</td></tr>
+    <tr><td><code>zone-ecu</code></td><td>Zone Provider＋Local Signal Store＋Local VSS Registry（ゾーン設定で起動）</td></tr>
+    <tr><td><code>router</code></td><td>Distributed Router（配送のみ、正本を持たない）</td></tr>
+    <tr><td><code>hpc-app</code></td><td>CLI シナリオランナー（回帰確認用）</td></tr>
+    <tr><td><code>vehicle-plant</code></td><td>物理プラント＋3D 表示（raylib、Forma 生成の GLB 車体）。物理を 50 Hz で積分し、状態を 20 Hz で報告する。Signal API を使わない</td></tr>
+    <tr><td><code>signal-gui</code></td><td>アプリ側 GUI（Slint）。Signal API のみを使う代表アプリ。車両シルエット自体が状態表示で、TOP／SIDE／REAR／FRONT の 4 視点を持つ</td></tr>
+  </table>
+
+  <h3>4.4 Signal カタログ（21 件）と Owner</h3>
+  <p>割当規則は「VSS ブランチ × デバイスの物理配置」。前後ランプは物理位置で分割し、燃料残量はタンク位置（車両後部）により Rear が Owner。</p>
+  <table>
+    <tr><th>Owner</th><th class="num">件数</th><th>Signal</th></tr>
+    <tr><td>central</td><td class="num">3</td><td>Cabin.HVAC.Temperature、Cabin.HVAC.FanSpeed、TraveledDistance</td></tr>
+    <tr><td>front</td><td class="num">6</td><td>Body.Lights.Headlights、Body.Lights.Indicators.Left／Right、Body.Windshield.Wipers.Front、Cabin.Door.Row1.Left.IsOpen、Exterior.AirTemperature</td></tr>
+    <tr><td>chassis</td><td class="num">5</td><td>Chassis.SteeringWheel.Angle、Chassis.Brake.ParkingBrake.IsEngaged、Chassis.Brake.PedalPosition、Speed、Chassis.Wheel.FrontLeft.Speed</td></tr>
+    <tr><td>powertrain</td><td class="num">4</td><td>Powertrain.Transmission.SelectedGear、Powertrain.Throttle.Request、Powertrain.Engine.Speed、Powertrain.Engine.IsRunning</td></tr>
+    <tr><td>rear</td><td class="num">3</td><td>Powertrain.FuelSystem.Level、Body.Lights.Taillights、Body.Trunk.IsOpen</td></tr>
+  </table>
+  <p class="small">アドレス設計：uEntity は ECU／ノード単位（例 <code>front-ecu</code>）とし、Resource は VSS パスとする。Signal ごとに uEntity は作らない。</p>
+
+  <h3>4.5 SetTarget の検証と結果コード</h3>
+  <p>Provider は受信した SetTarget を「存在 → 設定可否 → 型 → 値域／列挙 → プラント接続 → 車両状態インターロック」の
+  順に検証し、受理／拒否を結果コード＋理由で返す。例：ステアリング 90° は定義域 ±45° のため OUT_OF_RANGE、
+  走行中（速度 &gt; 1 km/h）のギア変更は UNSAFE_STATE、ギア D/R かつ EPB 作動中のスロットル &gt; 5% は EPB_ENGAGED、
+  センサーへの SetTarget は NOT_SETTABLE。結果コードは ACCEPTED / OUT_OF_RANGE / INVALID_TYPE / NOT_SETTABLE /
+  NOT_FOUND / UNAVAILABLE / EPB_ENGAGED / UNSAFE_STATE / GEAR_PARK（予約）/ TIMEOUT / INTERNAL_ERROR。</p>
+
+  <h3>4.6 L1 差し替え（POC_L1）</h3>
+  <p>L1 はリンク単位の属性で、両端が一致している必要がある。指定の優先順位は
+  環境変数 <code>POC_L1</code>（<code>"&lt;既定&gt;[,&lt;ポート&gt;=&lt;l1&gt;]..."</code>）→ 設定ファイルのリンク行 →
+  ノード既定 → <code>zenoh</code>。混在構成の例：
+  <code>POC_L1=zenoh,9511=tcp,9512=mqtt,9503=tcp,9531=mqtt,9505=tcp</code> では Front Router が
+  上流 zenoh・下流 TCP と MQTT の 3 種を同時に持ち、uP-L2 メッセージを L1 をまたいで中継する。
+  切り替えは起動時設定とした（実行時切り替えは「L1 の独立性」ではなく「無停止切替プロトコル」の検証になってしまうため。
+  実車でも L1 は車両構成で決まる静的な属性である）。</p>
+
+  <div class="shots">
+    <figure><img src="signal-gui-view-top.png" alt="signal-gui TOP 視点"><figcaption>signal-gui（TOP 視点）。部位をクリックして SetTarget できる</figcaption></figure>
+    <figure><img src="vehicle-glb-screenshot.png" alt="vehicle-plant の GLB 車体"><figcaption>vehicle-plant の 3D 車体（Forma 生成 GLB）</figcaption></figure>
+  </div>
+</section>
+
+<!-- ================= 5. 検証で分かったこと ================= -->
+<section id="findings">
+  <h2><span class="no">5</span>検証で分かったこと</h2>
+
+  <h3>5.1 クリーン環境検証</h3>
+  <p>まっさらな環境でビルドし、ctest 10/10、デモシナリオが zenoh／TCP／MQTT／mixed の 4 構成すべてで
+  ALL PASS（17/17 チェック、プラント停止後に Vehicle.Speed が Unavailable になることまで確認）した。
+  signal-gui の 4 視点スクリーンショットと vehicle-plant の GLB 描画もこの環境で確認した。
+  その過程で、スクリーンショットの差異の原因が描画ではなく書体だったことが分かり、Inter を同梱して
+  <code>default-font-family</code> で固定した（docs の基準画像との RMSE が約 0.12 → 0.02 台）。</p>
+
+  <h3>5.2 再現テスト 1：シナリオの冪等性</h3>
+  <p><span class="ng">不具合：</span>同じスタックに対してデモシナリオを再実行すると、EPB_ENGAGED チェックだけが落ちた。
+  原因は、シナリオがプラントの電源投入時状態を前提にしていたこと。前回実行がギア D・EPB 解除の状態を残すと、
+  2 回目は前提が崩れる。</p>
+  <p><span class="ok">修正：</span>hpc-app に ParkVehicle を追加し、シナリオ開始時に Signal API 経由で
+  「スロットル 0 → EPB 作動 → 速度 0 を Current で確認 → ギア P → ステアリング中立」の駐車状態を能動的に確立し、
+  終了時も同じ状態に戻すようにした。修正後は同一スタックでシナリオ 2 回連続 ALL PASS を確認し、
+  ctest に再実行テスト（integration-demo-rerun-same-stack）を残した。</p>
+
+  <h3>5.3 再現テスト 2：powertrain ルートの RPC タイムアウト → zenoh-pico のバグ</h3>
+  <p><span class="ng">再現：</span>負荷をかけた再現キャンペーン 18 試行中 7 試行が失敗した。失敗はすべて zenoh L1 の
+  高負荷パターン（64 スレッド×2000 回が 3/3、2 クライアント同時が 3/3、CPU hog 併用が 1/3）に集中し、
+  失敗試行では powertrain ルートの RPC が 29〜92 件、3,000 ms のタイムアウト内に応答しなかった。
+  TCP と MQTT の試行は失敗しなかった。</p>
+  <p><span class="ok">根本原因：</span>zenoh-pico の peer-mode stream reader
+  （<code>src/transport/unicast/read.c</code>）。TCP の read がメッセージ長 2 バイトの途中で分割されると
+  <code>flow_state</code> が PENDING_SIZE のまま残り、次のメッセージの長さを誤読して、その方向のリンクが無言になる。</p>
+  <p><span class="ok">修正：</span>メッセージ全体が揃った時点で <code>flow_state</code> を INACTIVE に戻す 2 行の追加
+  （パッチファイルとして 13 行、<code>scripts/patches/zenoh-pico-stream-size-split.patch</code>。
+  依存取得時に <code>scripts/fetch-deps.sh</code> が適用する）。修正後は同一の 18 試行で失敗 0 になった。
+  zenoh 送信方式の既定と Signal API は変更していない。</p>
+  <div class="note">このバグは zenoh-pico の main（60306bc）だけでなくリリース 1.10.2 の実物でも確認した。
+  upstream へ出せる形にするための調査（Eclipse の ECA 署名、<code>git commit -s</code> の Signed-off-by、
+  clang-format、回帰テストの置き場）は <code>docs/zenoh-pico-upstream-notes.md</code> にまとめてある。
+  ECA 署名と fork／PR 作成は本人のアカウントで行う手続きとして残っている。</div>
+
+  <h3>5.4 再現テスト 3：zone-ecu のシャットダウンハング</h3>
+  <p>過去に 1 回観測されたシャットダウンハングは、42 試行（21 試行×2 回、パッチ前後。
+  idle／シナリオ後／負荷中／プラント停止後／Router を SIGKILL 後／起動直後）で<span class="ok">再現しなかった</span>。
+  全試行で 10 プロセスすべてが SIGTERM から 10 秒以内に終了し、最遅でも 0.8 秒だった。
+  再現していないものに対して推測のコード変更は入れていない。結果は <code>tests/repro-results.json</code> に記録した。</p>
+
+  <h3>5.5 その他の発見</h3>
+  <ul>
+    <li>zenoh-pico の送信が相手断で固まる事象を 1 回観測した（受信スレッド上で直接送信していた従来実装では
+      Router ごと止まる）。33 回の強制終了試行では再現せず頻度は低い。対策として送信を専用スレッド化した（§3.2）。</li>
+    <li>zenoh-pico の既定フラグメント上限 4,096 B を超える uP-L2 メッセージは黙って落ちていた。
+      上限を 65,536 B に引き上げた。</li>
+    <li>環境の egress プロキシが GitHub の release-assets への接続を curl にしか通さず、CMake の取得が止まり続けた。
+      Slint の事前ビルド版は <code>fetch-deps.sh</code> が curl で取得し SHA256 を照合する形に切り替えた。</li>
+  </ul>
+</section>
+
+</main>
+<footer>
+  <div class="wrap">
+    <p>一次資料：元の設計書「Yoriito × uProtocol 分散型車載Signalアーキテクチャ提案」（2026-12-03）、
+    本リポジトリの <code>docs/design.md</code>（設計）、<code>docs/performance.md</code>（性能実測）、
+    <code>docs/l1-swap.md</code>（L1 差し替え）、<code>docs/zenoh-pico-upstream-notes.md</code>（upstream 提出ノート）、
+    <code>tests/repro-results.json</code>（再現テスト結果）。数値はすべてこれらの実測・記録に基づき、推測で作った数値は無い。</p>
+  </div>
+</footer>
+</body>
+</html>
