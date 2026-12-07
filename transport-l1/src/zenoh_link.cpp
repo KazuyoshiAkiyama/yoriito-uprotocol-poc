@@ -21,11 +21,24 @@ namespace {
 constexpr const char* kKeyExpr = "up/link";
 constexpr size_t kMaxQueued = 1024;
 constexpr int kStallMs = 2000;
+// How long the sender thread keeps polling for the next frame after its queue
+// ran empty, before it blocks on the condition variable. Waking a blocked
+// thread costs several microseconds per frame; a request/response exchange
+// whose round trip fits in this window never pays that.
+constexpr int kSpinUs = 200;
 
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::steady_clock::now().time_since_epoch())
       .count();
+}
+
+inline void CpuRelax() {
+#if defined(__x86_64__) || defined(__i386__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  __asm__ __volatile__("yield");
+#endif
 }
 
 // Everything the sender thread touches lives here, shared with the link, so
@@ -35,6 +48,7 @@ struct Tx {
   std::condition_variable cv;        // sender: work available / stop
   std::condition_variable space_cv;  // callers: room in the queue again
   std::deque<std::vector<uint8_t>> queue;
+  std::atomic<size_t> queued{0};  // == queue.size(), readable without the lock
   bool stop = false;
   std::atomic<int64_t> put_started_ms{0};  // != 0 while inside z_put
   std::atomic<bool> stalled{false};
@@ -42,6 +56,18 @@ struct Tx {
   z_owned_subscriber_t sub;
   bool have_sub = false;
 };
+
+void SpinForWork(const Tx& tx) {
+  if (tx.queued.load(std::memory_order_acquire) != 0) return;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(kSpinUs);
+  do {
+    for (int k = 0; k < 16; ++k) {
+      if (tx.queued.load(std::memory_order_acquire) != 0) return;
+      CpuRelax();
+    }
+    std::this_thread::yield();
+  } while (std::chrono::steady_clock::now() < until);
+}
 
 // zenoh-pico sends are done on a dedicated thread per link, never on the
 // caller's thread. Reason: with zenoh-pico 1.10 in peer mode, z_put() on a
@@ -61,12 +87,14 @@ void SenderLoop(std::shared_ptr<Tx> tx) {
   z_view_keyexpr_from_str(&ke, kKeyExpr);
   for (;;) {
     std::vector<uint8_t> frame;
+    SpinForWork(*tx);
     {
       std::unique_lock<std::mutex> lk(tx->mu);
       tx->cv.wait(lk, [&] { return tx->stop || !tx->queue.empty(); });
       if (tx->queue.empty()) return;  // stop requested and drained
       frame.swap(tx->queue.front());
       tx->queue.pop_front();
+      tx->queued.store(tx->queue.size(), std::memory_order_release);
       if (tx->queue.size() == kMaxQueued / 2) tx->space_cv.notify_all();
     }
     z_owned_bytes_t payload;
@@ -213,6 +241,7 @@ bool ZenohLink::PipeSend(const uint8_t* frame, size_t len) {
       tx_->space_cv.wait_for(lk, std::chrono::milliseconds(20));
     }
     tx_->queue.emplace_back(frame, frame + len);
+    tx_->queued.store(tx_->queue.size(), std::memory_order_release);
   }
   tx_->cv.notify_one();
   return true;

@@ -1,0 +1,196 @@
+{
+ "base_commit": "522ce2c2de26889be2b995482276972d4734e4d3",
+ "conditions": {
+  "machine": "4 vCPU の VM（AMD EPYC 9D25、メモリ 7.7 GB、Linux 7.0.0-44、コンテナ内）。全プロセスが同一マシン上で、リンクはすべて loopback。GCC 13.3.0。",
+  "load": "測定専用にはできなかった。同じ VM で別の作業（ビルドと短い測定）が並行していた時間帯があり、各実行の直後の 1 分間 loadavg は 0.23〜2.09（docs/perf-compare/conditions.txt）。前後を交互に実行して偏りを抑えた。",
+  "method": "scripts/run-net-bench.sh を変更せずに使い、VARIANTS=\"zenoh tcp\" で、基準コミットのビルドと変更後のビルドを 7 回ずつ交互に実行した（scripts/run-perf-compare.sh）。奇数回は基準が先、偶数回は変更後が先。各実行の RPC p50（77 B、protobuf、5,000 回）を取り、7 回の中央値で比べた。除外した実行は無い。",
+  "changes_from_section_1": "「結果」の節とはマシンが違う（2 vCPU の Intel Xeon、Linux 6.18 から 4 vCPU の AMD EPYC、Linux 7.0 へ）。このため絶対値は「結果」の節と比べられない。各ケース 1 回の実行から 7 回の中央値に変えた。測定対象の L1 は zenoh-pico（既定）と raw TCP に限った。標本数、メッセージ、トポロジー、configs/bench は同じ。"
+ },
+ "before_raw": [
+  "docs/perf-compare/before-1.jsonl",
+  "docs/perf-compare/before-2.jsonl",
+  "docs/perf-compare/before-3.jsonl",
+  "docs/perf-compare/before-4.jsonl",
+  "docs/perf-compare/before-5.jsonl",
+  "docs/perf-compare/before-6.jsonl",
+  "docs/perf-compare/before-7.jsonl"
+ ],
+ "after_raw": [
+  "docs/perf-compare/after-1.jsonl",
+  "docs/perf-compare/after-2.jsonl",
+  "docs/perf-compare/after-3.jsonl",
+  "docs/perf-compare/after-4.jsonl",
+  "docs/perf-compare/after-5.jsonl",
+  "docs/perf-compare/after-6.jsonl",
+  "docs/perf-compare/after-7.jsonl"
+ ],
+ "verdict_rule": "median of the per-run p50: -10 % or more = improved, +10 % or more = regressed, else no_change",
+ "cases": [
+  {
+   "variant": "zenoh",
+   "topology": "direct",
+   "before_p50_us": [
+    42.1,
+    41.2,
+    40.9,
+    41.3,
+    44.3,
+    55.8,
+    46.3
+   ],
+   "after_p50_us": [
+    32.2,
+    34.6,
+    34.5,
+    32.2,
+    30.0,
+    32.5,
+    32.9
+   ],
+   "before_median_us": 42.1,
+   "after_median_us": 32.5,
+   "change_pct": -22.8,
+   "verdict": "improved"
+  },
+  {
+   "variant": "zenoh",
+   "topology": "r1",
+   "before_p50_us": [
+    87.5,
+    77.0,
+    77.9,
+    85.4,
+    78.1,
+    85.6,
+    78.6
+   ],
+   "after_p50_us": [
+    55.6,
+    58.3,
+    56.0,
+    56.1,
+    72.1,
+    59.3,
+    58.8
+   ],
+   "before_median_us": 78.6,
+   "after_median_us": 58.3,
+   "change_pct": -25.8,
+   "verdict": "improved"
+  },
+  {
+   "variant": "zenoh",
+   "topology": "r2",
+   "before_p50_us": [
+    164.4,
+    123.3,
+    123.7,
+    122.2,
+    121.3,
+    122.1,
+    119.3
+   ],
+   "after_p50_us": [
+    83.9,
+    89.4,
+    89.1,
+    92.1,
+    93.8,
+    93.8,
+    89.3
+   ],
+   "before_median_us": 122.2,
+   "after_median_us": 89.4,
+   "change_pct": -26.8,
+   "verdict": "improved"
+  },
+  {
+   "variant": "tcp",
+   "topology": "direct",
+   "before_p50_us": [
+    22.1,
+    25.3,
+    26.8,
+    27.9,
+    29.3,
+    25.5,
+    28.9
+   ],
+   "after_p50_us": [
+    25.4,
+    25.4,
+    27.8,
+    25.4,
+    29.2,
+    28.8,
+    25.3
+   ],
+   "before_median_us": 26.8,
+   "after_median_us": 25.4,
+   "change_pct": -5.2,
+   "verdict": "no_change"
+  },
+  {
+   "variant": "tcp",
+   "topology": "r1",
+   "before_p50_us": [
+    44.9,
+    52.2,
+    48.7,
+    47.7,
+    51.9,
+    52.5,
+    48.1
+   ],
+   "after_p50_us": [
+    48.3,
+    46.6,
+    64.8,
+    46.9,
+    48.0,
+    47.9,
+    48.2
+   ],
+   "before_median_us": 48.7,
+   "after_median_us": 48.0,
+   "change_pct": -1.4,
+   "verdict": "no_change"
+  },
+  {
+   "variant": "tcp",
+   "topology": "r2",
+   "before_p50_us": [
+    63.5,
+    77.0,
+    103.2,
+    70.2,
+    79.0,
+    72.7,
+    69.8
+   ],
+   "after_p50_us": [
+    75.9,
+    76.5,
+    74.6,
+    73.0,
+    75.6,
+    69.1,
+    74.0
+   ],
+   "before_median_us": 72.7,
+   "after_median_us": 74.6,
+   "change_pct": 2.6,
+   "verdict": "no_change"
+  }
+ ],
+ "router_increment_per_stage_us": {
+  "zenoh": {
+   "before_us": 40.05,
+   "after_us": 28.45
+  },
+  "tcp": {
+   "before_us": 22.95,
+   "after_us": 24.6
+  }
+ }
+}

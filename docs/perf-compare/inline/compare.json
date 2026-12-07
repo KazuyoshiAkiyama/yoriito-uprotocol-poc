@@ -1,0 +1,114 @@
+{
+ "base_commit": "522ce2c2de26889be2b995482276972d4734e4d3",
+ "conditions": {
+  "machine": "4 vCPU の VM（AMD EPYC 9D25、メモリ 7.7 GB、Linux 7.0.0-44、コンテナ内）。全プロセスが同一マシン上で、リンクはすべて loopback。GCC 13.3.0。",
+  "load": "測定専用にはできなかった。各実行の直後の 1 分間 loadavg は 0.47〜2.26（docs/perf-compare/inline/conditions.txt）。前後を交互に実行して偏りを抑えた。ほかの測定とポートが重ならないよう、測定用のロックを取って実行した。",
+  "method": "scripts/run-net-bench.sh を変更せずに使い、VARIANTS=zenoh-inline で、基準コミットのビルドと変更後のビルドを 7 回ずつ交互に実行した（scripts/run-perf-compare.sh）。各実行の RPC p50（77 B、protobuf、5,000 回）を取り、7 回の中央値で比べた。除外した実行は無い。先に実施した 1 回目のキャンペーンは失敗と欠測があったので全体を破棄し、docs/perf-compare/inline-discarded に生データを残した。",
+  "changes_from_section_1": "「結果」の節とはマシンが違う（2 vCPU の Intel Xeon、Linux 6.18 から 4 vCPU の AMD EPYC、Linux 7.0 へ）。このため絶対値は「結果」の節と比べられない。各ケース 1 回の実行から 7 回の中央値に変えた。測定対象の L1 は zenoh-pico inline に限った。標本数、メッセージ、トポロジー、configs/bench は同じ。"
+ },
+ "before_raw": [
+  "docs/perf-compare/inline/before-1.jsonl",
+  "docs/perf-compare/inline/before-2.jsonl",
+  "docs/perf-compare/inline/before-3.jsonl",
+  "docs/perf-compare/inline/before-4.jsonl",
+  "docs/perf-compare/inline/before-5.jsonl",
+  "docs/perf-compare/inline/before-6.jsonl",
+  "docs/perf-compare/inline/before-7.jsonl"
+ ],
+ "after_raw": [
+  "docs/perf-compare/inline/after-1.jsonl",
+  "docs/perf-compare/inline/after-2.jsonl",
+  "docs/perf-compare/inline/after-3.jsonl",
+  "docs/perf-compare/inline/after-4.jsonl",
+  "docs/perf-compare/inline/after-5.jsonl",
+  "docs/perf-compare/inline/after-6.jsonl",
+  "docs/perf-compare/inline/after-7.jsonl"
+ ],
+ "verdict_rule": "median of the per-run p50: -10 % or more = improved, +10 % or more = regressed, else no_change",
+ "cases": [
+  {
+   "variant": "zenoh-inline",
+   "topology": "direct",
+   "before_p50_us": [
+    27.4,
+    27.0,
+    31.3,
+    27.7,
+    27.2,
+    27.5,
+    31.0
+   ],
+   "after_p50_us": [
+    31.6,
+    54.8,
+    31.9,
+    27.7,
+    31.8,
+    27.5,
+    27.5
+   ],
+   "before_median_us": 27.5,
+   "after_median_us": 31.6,
+   "change_pct": 14.9,
+   "verdict": "regressed"
+  },
+  {
+   "variant": "zenoh-inline",
+   "topology": "r1",
+   "before_p50_us": [
+    54.5,
+    60.2,
+    103.0,
+    57.2,
+    53.4,
+    54.3,
+    59.6
+   ],
+   "after_p50_us": [
+    51.9,
+    51.5,
+    54.0,
+    51.7,
+    51.9,
+    58.5,
+    52.5
+   ],
+   "before_median_us": 57.2,
+   "after_median_us": 51.9,
+   "change_pct": -9.3,
+   "verdict": "no_change"
+  },
+  {
+   "variant": "zenoh-inline",
+   "topology": "r2",
+   "before_p50_us": [
+    82.6,
+    84.4,
+    80.3,
+    87.0,
+    85.6,
+    92.9,
+    87.5
+   ],
+   "after_p50_us": [
+    80.6,
+    92.4,
+    87.3,
+    85.3,
+    85.0,
+    108.6,
+    84.4
+   ],
+   "before_median_us": 85.6,
+   "after_median_us": 85.3,
+   "change_pct": -0.4,
+   "verdict": "no_change"
+  }
+ ],
+ "router_increment_per_stage_us": {
+  "zenoh-inline": {
+   "before_us": 29.05,
+   "after_us": 26.85
+  }
+ }
+}

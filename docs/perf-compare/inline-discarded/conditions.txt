@@ -1,0 +1,21 @@
+date: 2026-12-06T07:28:33Z
+nproc: 4
+model name	: AMD EPYC 9D25 126-Core Processor
+kernel: 7.0.0-44-generic
+variants: zenoh-inline
+reps: 7
+loadavg before: 0.67 0.59 0.65 3/490 55748
+loadavg after rep 1 before: 0.89 0.66 0.67 1/479 56016
+loadavg after rep 1 after: 0.85 0.69 0.68 2/490 56214
+loadavg after rep 2 after: 0.65 0.66 0.67 1/472 56468
+loadavg after rep 2 before: 0.71 0.68 0.68 1/485 56726
+loadavg after rep 3 before: 0.64 0.66 0.67 1/486 56936
+loadavg after rep 3 after: 0.85 0.72 0.69 1/485 57133
+loadavg after rep 4 after: 0.59 0.66 0.67 1/492 57327
+loadavg after rep 4 before: 0.63 0.66 0.66 4/503 57515
+loadavg after rep 5 before: 1.44 0.82 0.71 1/556 57844
+loadavg after rep 5 after: 1.08 0.81 0.72 1/503 58053
+loadavg after rep 6 after: 0.84 0.77 0.71 4/502 58292
+loadavg after rep 6 before: 0.61 0.72 0.70 1/497 58497
+loadavg after rep 7 before: 1.72 0.96 0.78 1/492 58766
+loadavg after rep 7 after: 1.03 0.87 0.75 8/563 59212
