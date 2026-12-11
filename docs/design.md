@@ -303,7 +303,7 @@ npx -y forma-3d eval --strict --scene --out assets/wheel.glb assets/wheel.forma
 ## 12. signal-gui の車両ビジュアライゼーションと視点切り替え
 
 signal-gui の中央は「車両シルエット自体が状態表示」になっている
-（`docs/signal-gui-tesla-style.png`）。シルエットは 4 つの視点で見られ、
+（`docs/signal-gui-vehicle-style.png`）。シルエットは 4 つの視点で見られ、
 中央上部の **TOP / SIDE / REAR / FRONT** ボタンで切り替える
 （起動時の視点は `--view top|side|rear|front`）。どの視点も同じ Current 値で
 駆動され、変わるのは投影だけである。速度・ギア・EPB・スロットル／ブレーキ・

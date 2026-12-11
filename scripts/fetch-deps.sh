@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p .deps
-[ -d .deps/zenoh-pico ] || git clone --depth 1 https://github.com/eclipse-zenoh/zenoh-pico.git .deps/zenoh-pico
+[ -d .deps/zenoh-pico ] || git clone --depth 1 --branch 1.10.2 https://github.com/eclipse-zenoh/zenoh-pico.git .deps/zenoh-pico
 # zenoh-pico's peer-mode stream reader loses the frame boundary when a TCP read
 # ends between the two bytes of a message length and the next read completes
 # the message; the link then goes silent (powertrain-route RPC timeouts under
