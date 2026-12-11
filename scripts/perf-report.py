@@ -15,13 +15,13 @@ BEGIN, END = "<!-- BEGIN GENERATED -->", "<!-- END GENERATED -->"
 VARIANTS = ["zenoh", "zenoh-inline", "tcp", "mqtt-qos0", "mqtt-qos1"]
 VNAME = {
     "zenoh": "zenoh-pico",
-    "zenoh-inline": "zenoh-pico（inline 送信）",
-    "tcp": "素の TCP",
+    "zenoh-inline": "zenoh-pico (inline send)",
+    "tcp": "raw TCP",
     "mqtt-qos0": "MQTT 5 QoS 0",
     "mqtt-qos1": "MQTT 5 QoS 1",
 }
 TOPOS = ["direct", "r1", "r2"]
-TNAME = {"direct": "直結（Router 0）", "r1": "Router 1 段", "r2": "Router 2 段"}
+TNAME = {"direct": "direct (0 routers)", "r1": "1 router", "r2": "2 routers"}
 
 rows = [json.loads(l) for l in open(SRC) if l.strip()]
 
@@ -49,8 +49,8 @@ def table(header, lines):
 out = []
 
 # ---- 1. RPC latency by L1 and topology (small message) ----
-out.append("### 4.1 RPC 往復レイテンシ（小メッセージ、protobuf、µs）\n")
-out.append("要求 77 B・応答ほぼ同サイズ。逐次実行（同時に未完了の要求は 1 件）。\n")
+out.append("### 4.1 RPC round-trip latency for a small protobuf message, in µs\n")
+out.append("The request is 77 B and the response is about the same size. 1 request is in flight at a time.\n")
 lines = []
 for v in VARIANTS:
     for t in TOPOS:
@@ -59,11 +59,11 @@ for v in VARIANTS:
             continue
         lines.append([VNAME[v], TNAME[t], us(r["p50_us"]), us(r["p90_us"]), us(r["p99_us"]), us(r["p999_us"]),
                       us(r["max_us"]), us(r["mean_us"]), f'{r["rps"]:,.0f}', str(r["failed"])])
-out.append(table(["L1", "経路", "p50", "p90", "p99", "p99.9", "max", "平均", "往復/s", "失敗"], lines))
+out.append(table(["L1", "path", "p50", "p90", "p99", "p99.9", "max", "mean", "round trips/s", "failed"], lines))
 
 # ---- 2. Router relay cost ----
-out.append("\n### 4.2 Router 中継のコスト（RPC p50 の差分、µs）\n")
-out.append("1 段あたり = 往復で Router を 2 回通過（要求と応答）＋リンク 1 本ぶんの L1 往復。\n")
+out.append("\n### 4.2 Cost of a router relay, as the difference in RPC p50, in µs\n")
+out.append("Per router, the round trip passes through the router twice, once for the request and once for the response. It also adds one L1 round trip on one link.\n")
 lines = []
 for v in VARIANTS:
     d, a, b = (pick("rpc", v, t, pad=0) for t in TOPOS)
@@ -72,10 +72,10 @@ for v in VARIANTS:
     lines.append([VNAME[v], us(d["p50_us"]), us(a["p50_us"]), us(b["p50_us"]),
                   us(a["p50_us"] - d["p50_us"]), us(b["p50_us"] - a["p50_us"]),
                   us((b["p50_us"] - d["p50_us"]) / 2)])
-out.append(table(["L1", "直結", "1 段", "2 段", "1 段目の増分", "2 段目の増分", "1 段あたり平均"], lines))
+out.append(table(["L1", "direct", "1 router", "2 routers", "added by router 1", "added by router 2", "mean per router"], lines))
 
 # ---- 3. message size ----
-out.append("\n### 4.3 メッセージサイズの影響（RPC p50 / p99、µs、protobuf、Router 1 段）\n")
+out.append("\n### 4.3 Effect of message size on RPC p50 and p99, in µs, with protobuf and 1 router\n")
 pads = sorted({r["pad"] for r in rows if r["test"] == "rpc"})
 hdr = ["L1"]
 for p in pads:
@@ -86,12 +86,12 @@ for v in VARIANTS:
     line = [VNAME[v]]
     for p in pads:
         r = pick("rpc", v, "r1", pad=p)
-        line.append(f'{us(r["p50_us"])} / {us(r["p99_us"])}' if r and r.get("n") else "不達")
+        line.append(f'{us(r["p50_us"])} / {us(r["p99_us"])}' if r and r.get("n") else "no data")
     lines.append(line)
 out.append(table(hdr, lines))
 
 # ---- 4. codec through the path ----
-out.append("\n### 4.4 コーデックの影響（経路込み、Router 2 段、RPC、µs）\n")
+out.append("\n### 4.4 Effect of the codec on RPC, including the path, through 2 routers, in µs\n")
 lines = []
 for v in ["zenoh", "tcp", "mqtt-qos0"]:
     for codec in ["protobuf", "msgpack", "json"]:
@@ -102,10 +102,10 @@ for v in ["zenoh", "tcp", "mqtt-qos0"]:
                       f'{big["request_bytes"]:,} B' if big else "-",
                       us(big["p50_us"]) if big and big.get("n") else "-",
                       us(big["p99_us"]) if big and big.get("n") else "-"])
-out.append(table(["L1", "codec", "小: 要求サイズ", "小: p50", "小: p99", "大: 要求サイズ", "大: p50", "大: p99"], lines))
+out.append(table(["L1", "codec", "small request", "small p50", "small p99", "large request", "large p50", "large p99"], lines))
 
 # ---- 5. pub/sub paced ----
-out.append("\n### 4.5 Pub/Sub の片道遅延分布（1,000 msg/s で送出、66 B、µs）\n")
+out.append("\n### 4.5 One-way pub/sub delay distribution when sending at 1,000 msg/s, 66 B, in µs\n")
 lines = []
 for v in VARIANTS:
     for t in TOPOS:
@@ -114,11 +114,11 @@ for v in VARIANTS:
             continue
         lines.append([VNAME[v], TNAME[t], us(r["p50_us"]), us(r["p90_us"]), us(r["p99_us"]), us(r["p999_us"]),
                       us(r["max_us"]), f'{r["received"]:,} / {r["sent"]:,}', str(r["out_of_order"])])
-out.append(table(["L1", "経路", "p50", "p90", "p99", "p99.9", "max", "受信 / 送信", "順序逆転"], lines))
+out.append(table(["L1", "path", "p50", "p90", "p99", "p99.9", "max", "received / sent", "reordering"], lines))
 
 # ---- 6. pub/sub flood ----
-out.append("\n### 4.6 Pub/Sub スループット（無制限送出、66 B）\n")
-out.append("受信側で観測した到着レートと欠落。遅延 p50 は送出が受信より速いぶんの滞留（キュー待ち）を含む。\n")
+out.append("\n### 4.6 Pub/sub throughput with an unlimited send, 66 B\n")
+out.append("The receiver records the arrival rate and the loss. The p50 delay includes queue time when sending is faster than receiving.\n")
 lines = []
 for v in VARIANTS:
     for t in TOPOS:
@@ -128,11 +128,11 @@ for v in VARIANTS:
         loss = 100.0 * r["lost"] / r["sent"] if r["sent"] else 0
         lines.append([VNAME[v], TNAME[t], f'{r["recv_msgs_per_s"]:,.0f}', f'{r["received"]:,} / {r["sent"]:,}',
                       f"{loss:.1f} %", f'{r["p50_us"] / 1000:,.1f} ms' if r.get("n") else "-"])
-out.append(table(["L1", "経路", "受信 msg/s", "受信 / 送出", "欠落", "遅延 p50"], lines))
+out.append(table(["L1", "path", "received msg/s", "received / sent", "loss", "delay p50"], lines))
 
 # ---- 7. start-up ----
-out.append("\n### 4.7 起動時間（リンク確立まで、ms）\n")
-out.append("起動済みの Router にクライアントが接続し、ハンドシェイク完了（WaitReady）までと、最初の RPC 成功まで。\n")
+out.append("\n### 4.7 Startup time until the link is up, in ms\n")
+out.append("The client connects to a router that is already up. One column is the time until the handshake finishes (WaitReady). The other is the time until the first RPC succeeds.\n")
 lines = []
 for v in ["zenoh", "tcp", "mqtt-qos0"]:
     s = [r for r in rows if r["test"] == "startup" and r["label"] == f"{v}|start"]
@@ -142,11 +142,11 @@ for v in ["zenoh", "tcp", "mqtt-qos0"]:
     fr = sorted(r["first_rpc_ms"] for r in s)
     lines.append([VNAME[v], str(len(s)), f"{statistics.median(lu):.0f}", f"{lu[0]:.0f}", f"{lu[-1]:.0f}",
                   f"{statistics.median(fr):.0f}"])
-out.append(table(["L1", "試行", "リンク確立 中央値", "最小", "最大", "初回 RPC 成功 中央値"], lines))
+out.append(table(["L1", "trials", "link up, median", "min", "max", "first successful RPC, median"], lines))
 
 # ---- 8. real stack ----
-out.append("\n### 4.8 実スタックでの照合（Signal API 経由、µs）\n")
-out.append("プラント＋Router 4＋Zone ECU 5 を起動し、hpc-app と同じ立場のノードから SignalClient で実 ECU を呼ぶ。\n")
+out.append("\n### 4.8 Check against the real stack, through the Signal API, in µs\n")
+out.append("The run starts the plant, 4 routers, and 5 zone ECUs. A node in the same role as hpc-app calls a real ECU through SignalClient.\n")
 lines = []
 for v in ["zenoh", "tcp", "mqtt-qos0"]:
     for r in rows:
@@ -154,7 +154,7 @@ for v in ["zenoh", "tcp", "mqtt-qos0"]:
             continue
         lines.append([VNAME[v], r["op"], r["path"].replace("Vehicle.", ""), r["owner"], str(r["routers"]),
                       us(r["p50_us"]), us(r["p90_us"]), us(r["p99_us"]), us(r["max_us"]), str(r["failed"])])
-out.append(table(["L1", "操作", "Signal", "Owner", "Router 段数", "p50", "p90", "p99", "max", "失敗"], lines))
+out.append(table(["L1", "operation", "Signal", "Owner", "routers", "p50", "p90", "p99", "max", "failed"], lines))
 
 generated = "\n".join(out) + "\n"
 try:

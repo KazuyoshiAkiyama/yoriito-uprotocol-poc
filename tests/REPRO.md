@@ -1,96 +1,96 @@
-# 弱点 3 件の再現テストと観測記録
+# Reproduction tests and observations for 3 known weaknesses
 
-この文書は、PoC の弱点 3 件について、再現テストの内容と観測した結果を示す。弱点は、シナリオの非冪等性、powertrain ルートの RPC タイムアウト、zone-ecu のシャットダウンハングである。このうち間欠的に発生する 2 件の試行数と失敗数は `tests/repro-results.json` にも同じ値を置く。
+This note records the reproduction tests and the observations for 3 known weaknesses in the PoC. The known weaknesses are that the scenario is not idempotent, that RPCs on the powertrain route time out, and that zone-ecu can hang on shutdown. Attempt counts and failure counts for the 2 that happen intermittently are also in `tests/repro-results.json`. The values are the same.
 
-再現テストは 3 件とも ctest に登録してある。どのテストも `tests/stack.sh` でプラント 1 個、Router 4 個、Zone ECU 5 個のスタックを起動する。そのうえで、利用者から見える結果だけを判定する。その結果とは、シナリオの判定行、RPC の応答の有無、プロセスの終了である。
+All 3 reproduction tests are registered in ctest. Each test starts 1 plant, 4 routers, and 5 zone ECUs with `tests/stack.sh`. The tests judge only results a user can see. Those results are the scenario verdict lines, whether an RPC got a response, and whether the process exited.
 
-## シナリオの非冪等性
+## The scenario is not idempotent
 
-`tests/rerun_same_stack.sh` は同一のスタックで hpc-app のシナリオを 2 回続けて実行する。このテストが求めるのは、2 回とも ALL PASS で終わることと、判定の数が 2 回で同じであることである。ctest での名前は `integration-demo-rerun-same-stack` である。
+`tests/rerun_same_stack.sh` runs the hpc-app scenario 2 times in a row on the same stack. The test requires the 2 runs to end ALL PASS. It also requires the verdict count to match across the 2 runs. The ctest name is `integration-demo-rerun-same-stack`.
 
-修正前のシナリオでは、このテストの 2 回目が毎回 `throttle with EPB on rejected EPB_ENGAGED` の判定で落ちた。原因は、シナリオがプラントの起動直後の状態を前提にしていたことにある。その状態とは、停車、ギア P、EPB 作動である。1 回目のシナリオは途中で EPB を解除して、そのまま終わる。そのため 2 回目では、EPB の作動を前提にした拒否の判定が成り立たなかった。
+Before the fix, the 2nd run of this test failed every time. The verdict was `throttle with EPB on rejected EPB_ENGAGED`. The scenario assumed the state just after the plant starts. That state is stopped, gear P, and EPB applied. The 1st run releases the EPB partway through and ends in that state. On the 2nd run, the reject verdict that assumes the EPB is applied did not hold.
 
-修正は `hpc-app/src/main.cpp` の `ParkVehicle` である。この関数は Signal API だけを使う。スロットルを 0 に戻して EPB を作動させ、停車を待ってからギアを P に入れる。各ステップの到達は Current の値で確認する。シナリオはこの関数を最初と最後に呼ぶ。
+The fix is `ParkVehicle` in `hpc-app/src/main.cpp`. The function uses only the Signal API. It returns the throttle to 0, applies the EPB, waits until the vehicle is stopped, then selects gear P. Each step is checked as delivered by the Current value. The scenario calls this function at the start and at the end.
 
-これによって、シナリオは前の実行が残した車両状態に依存しない。EPB_ENGAGED の判定そのものは変えていない。
+The scenario no longer depends on vehicle state left by an earlier run. The EPB_ENGAGED verdict itself is unchanged.
 
-## 高負荷時の powertrain ルートの RPC タイムアウト
+## RPC timeouts on the powertrain route under high load
 
-この弱点は再現し、原因を特定して修正した。
+This known weakness was reproduced. The cause was found and fixed.
 
-### 試行の条件
+### Trial conditions
 
-RPC を大量に送るプログラムは `tests/rpc_stress.cpp` である。このプログラムは hpc-app のノードとして、複数のスレッドから同時に RPC を送る。RPC の大半は central-router と powertrain-router を通って powertrain-ecu に到達する。
+The program that sends many RPCs is `tests/rpc_stress.cpp`. It joins the stack as an hpc-app node and sends RPCs from several threads at once. Most of those RPCs pass through central-router and powertrain-router and are delivered to powertrain-ecu.
 
-その中の SetTarget によって、Owner は同じルートに Current の通知を発行し続ける。比較のために chassis ルートと rear ルートの RPC も混ぜる。どの RPC も Signal API の既定のタイムアウト 3000 ms を使う。応答のない RPC が 1 件でもあれば、その試行を失敗と数える。
+SetTarget in that load makes the Owner keep publishing Current on the same route. RPCs on the chassis route and the rear route are mixed in for comparison. Every RPC uses the Signal API default timeout of 3000 ms. If even 1 RPC has no response, that trial counts as a failure.
 
-再現キャンペーンは `tests/repro_campaign.sh stress` である。試行の数と条件はこのスクリプトに固定してある。1 回の実行は 18 試行で終わる。条件と試行数を次の表に示す。
+The reproduction campaign is `tests/repro_campaign.sh stress`. The script fixes the trial count and the conditions. 1 run finishes as 18 trials. The table shows the conditions and the trial counts.
 
-| L1 | 条件 | 試行数 |
+| L1 | Condition | Trials |
 |---|---|---|
-| zenoh | 16 スレッド、各 5000 RPC | 5 |
-| zenoh | 64 スレッド、各 2000 RPC | 3 |
-| zenoh | 16 スレッド、各 5000 RPC、CPU を占有するプロセス 4 個を併走 | 3 |
-| zenoh | クライアント 2 個、それぞれ 16 スレッド、各 5000 RPC | 3 |
-| tcp | 16 スレッド、各 5000 RPC | 2 |
-| mqtt | 16 スレッド、各 5000 RPC | 2 |
+| zenoh | 16 threads, 5000 RPCs each | 5 |
+| zenoh | 64 threads, 2000 RPCs each | 3 |
+| zenoh | 16 threads, 5000 RPCs each, with 4 processes that occupy the CPU running alongside | 3 |
+| zenoh | 2 clients, each with 16 threads and 5000 RPCs each | 3 |
+| tcp | 16 threads, 5000 RPCs each | 2 |
+| mqtt | 16 threads, 5000 RPCs each | 2 |
 
-失敗した試行のあとは、スタックを起動し直してから次の試行に進む。リンクを失ったルートは回復しないので、こうしないと 1 回の事象を残りの試行の数だけ数えてしまう。
+After a failed trial, the stack is started again before the next trial. A route that has lost its link does not recover. Without the restart, 1 event would be counted once for each trial that remains.
 
-### 観測した結果
+### What was observed
 
-修正前の zenoh-pico（60306bc）では、18 試行のうち 10 試行が失敗した。修正後は同じ 18 試行がすべて成功した。この 2 回のキャンペーンは 2026-12-05 に 4 コアの VM で実行し、合わせて 26.8 分かかった。試行ごとの結果を次の表に示す。
+On zenoh-pico before the fix (60306bc), 10 of 18 trials failed. After the fix, the same 18 trials all succeeded. These 2 campaigns ran on 2026-12-05 on a VM with 4 cores and took 26.8 minutes together. The table shows the result of each group.
 
-| L1 | 条件 | 試行数 | 修正前の失敗 | 修正後の失敗 |
+| L1 | Condition | Trials | Failures before the fix | Failures after the fix |
 |---|---|---|---|---|
-| zenoh | 16 スレッド、各 5000 RPC | 5 | 3 | 0 |
-| zenoh | 64 スレッド、各 2000 RPC | 3 | 3 | 0 |
-| zenoh | 16 スレッド、各 5000 RPC、CPU 占有プロセス 4 個 | 3 | 1 | 0 |
-| zenoh | クライアント 2 個 | 3 | 3 | 0 |
-| tcp | 16 スレッド、各 5000 RPC | 2 | 0 | 0 |
-| mqtt | 16 スレッド、各 5000 RPC | 2 | 0 | 0 |
+| zenoh | 16 threads, 5000 RPCs each | 5 | 3 | 0 |
+| zenoh | 64 threads, 2000 RPCs each | 3 | 3 | 0 |
+| zenoh | 16 threads, 5000 RPCs each, 4 processes that occupy the CPU | 3 | 1 | 0 |
+| zenoh | 2 clients | 3 | 3 | 0 |
+| tcp | 16 threads, 5000 RPCs each | 2 | 0 | 0 |
+| mqtt | 16 threads, 5000 RPCs each | 2 | 0 | 0 |
 
-失敗した 10 試行のどれでも、powertrain ルートの RPC が 39 件から 95 件、応答を失った。このうち 2 試行では、chassis ルートと rear ルートの RPC も 1 件から 4 件ずつ応答を失った。残りの 8 試行では、この 2 ルートの RPC はすべて応答した。失敗は zenoh の L1 に限られ、tcp と mqtt では発生しなかった。
+In every one of the 10 failed trials, RPCs on the powertrain route lost responses, from 39 to 95. In 2 of those trials, RPCs on the chassis route and the rear route also lost responses, from 1 to 4 each. In the other 8 trials, RPCs on these 2 routes all got a response. Failures were limited to the zenoh L1. They did not happen on tcp or mqtt.
 
-### 原因と修正
+### Cause and fix
 
-原因は zenoh-pico の peer モードのストリーム受信にある。該当する関数は `src/transport/unicast/read.c` の `_z_unicast_peer_read` である。zenoh-pico は TCP の上でメッセージごとに 2 バイトの長さを前置する。TCP の read がこの 2 バイトの間で切れて、次の read でメッセージの残りをすべて受信した場合、受信の状態は `_Z_FLOW_STATE_PENDING_SIZE` のまま残る。
+The cause is the zenoh-pico peer-mode stream read. The function is `_z_unicast_peer_read` in `src/transport/unicast/read.c`. zenoh-pico puts a 2 byte length in front of each message on TCP. If a TCP read splits inside those 2 bytes, and the next read takes the rest of the message, the read state stays `_Z_FLOW_STATE_PENDING_SIZE`.
 
-すると次のメッセージの先頭を長さの 2 バイト目として読み誤る。その結果、このリンクはその方向のメッセージを渡さなくなる。同時に流れるメッセージが多いほど read が長さの途中で切れる機会が増えるので、この事象は RPC が集中したときに間欠的に現れる。
+The next message's first byte is then read as the 2nd length byte. That link stops delivering messages in that direction. The more messages are in flight, the more often a read splits inside the length. The failure shows up off and on when RPCs bunch together.
 
-修正は `scripts/patches/zenoh-pico-stream-size-split.patch` である。このパッチは、メッセージ全体を受信した時点で受信の状態を `_Z_FLOW_STATE_INACTIVE` に戻す。`scripts/fetch-deps.sh` が zenoh-pico の取得後にこのパッチを当てる。zenoh の送信方式の既定と Signal API には触れていない。
+The fix is `scripts/patches/zenoh-pico-stream-size-split.patch`. When the whole message has arrived, the patch sets the read state back to `_Z_FLOW_STATE_INACTIVE`. `scripts/fetch-deps.sh` applies the patch after it fetches zenoh-pico. The patch does not touch the default zenoh send mode or the Signal API.
 
-ctest の `powertrain-rpc-stress` は `tests/stress_powertrain_rpc.sh` を実行する。このテストは 64 スレッド、各 200 RPC の送信を 2 回実行する。そのあとで powertrain ルートが 1 件の RPC に応答することを確認する。
+The ctest `powertrain-rpc-stress` runs `tests/stress_powertrain_rpc.sh`. The test sends from 64 threads, 200 RPCs each, 2 times. It then checks that the powertrain route answers 1 RPC.
 
-## zone-ecu のシャットダウンハング
+## zone-ecu shutdown hang
 
-この弱点は再現しなかった。そのため、終了処理のコードは変えていない。
+This known weakness did not reproduce. The shutdown code was left unchanged.
 
-再現テストは `tests/shutdown_stack.sh` である。このテストはスタックを決まった状況に置いてから 10 個のプロセスすべてに SIGTERM を送り、10 秒以内に全プロセスが終了することを求める。gdb がある環境では、残ったプロセスのバックトレースを保存する。ctest の `zone-ecu-shutdown` は、このうち RPC の送信中、プラント停止後、Router 強制終了後の 3 状況を実行する。
+The reproduction test is `tests/shutdown_stack.sh`. It puts the stack into a fixed situation, sends SIGTERM to all 10 processes, and requires every process to exit within 10 seconds. Where gdb is available, it saves a backtrace of any process that remains. The ctest `zone-ecu-shutdown` runs 3 of these situations. They are while RPCs are in flight, after the plant has stopped, and after the routers were forced to exit.
 
-再現キャンペーンは `tests/repro_campaign.sh shutdown` で、1 回の実行は 21 試行で終わる。状況と試行数を次の表に示す。
+The reproduction campaign is `tests/repro_campaign.sh shutdown`. 1 run finishes as 21 trials. The table shows the situations and the trial counts.
 
-| 状況 | 試行数 |
+| Situation | Trials |
 |---|---|
-| 起動して落ち着いただけのスタック | 3 |
-| シナリオを 1 回実行したあと | 3 |
-| `rpc-stress` が RPC を送り続けている最中 | 3 |
-| プラントを 2 秒前に SIGKILL したあと | 3 |
-| Router 4 個を 1 秒前に SIGKILL したあと | 3 |
-| ECU の起動から 1.5 秒後 | 3 |
-| `scripts/run-demo.sh --check` とその後始末（上限 120 秒） | 3 |
+| A stack that has only been started and left to settle | 3 |
+| After the scenario has run 1 time | 3 |
+| While `rpc-stress` keeps sending RPCs | 3 |
+| After the plant was sent SIGKILL 2 seconds earlier | 3 |
+| After the 4 routers were sent SIGKILL 1 second earlier | 3 |
+| 1.5 seconds after the ECUs start | 3 |
+| `scripts/run-demo.sh --check` and its cleanup (limit 120 seconds) | 3 |
 
-このキャンペーンを 2026-12-05 に修正後のビルドで 1 回実行した。21 試行のすべてで、全プロセスが上限の時間内に終了した。SIGTERM から終了までの時間は、最も遅いプロセスで 0.8 秒だった。`scripts/run-demo.sh --check` は 3 回とも 18 秒から 21 秒で戻った。キャンペーンの所要時間は 4.5 分である。
+This campaign was run 1 time on 2026-12-05, on the build after the fix. In all 21 trials, every process exited within the time limit. The slowest process exited 0.8 seconds after SIGTERM. `scripts/run-demo.sh --check` returned in 18 to 21 seconds on all 3 runs. The campaign took 4.5 minutes.
 
-過去の 1 回の観測は `scripts/run-demo.sh --check` の後始末で発生したが、そのときのバックトレースは残っていない。上の 7 状況は、その後始末と、終了処理が待ちに入りうる場面を選んだものである。再現しなかったという結果は、この条件と試行数の範囲に限られる。
+The 1 past observation happened during cleanup of `scripts/run-demo.sh --check`. No backtrace from that time remains. The 7 situations above were chosen to cover that cleanup and the places where shutdown can enter a wait. The result that it did not reproduce is limited to these conditions and these trial counts.
 
-## キャンペーンの再実行
+## Run the campaigns again
 
-キャンペーンは ctest には含めていない。1 回の実行に stress で約 13 分、shutdown で約 5 分かかるためである。再実行するときは、ビルドのあとで次のコマンドを順に実行する。デモは固定のポートを使うので、両方を同時には実行できない。
+The campaigns are not in ctest. 1 run takes about 13 minutes for stress and about 5 minutes for shutdown. To run them again, build first, then run the next commands in order. The demo uses fixed ports, so you cannot run both at the same time.
 
 ```sh
 tests/repro_campaign.sh stress   /path/to/outdir
 tests/repro_campaign.sh shutdown /path/to/outdir
 ```
 
-修正前の挙動を確認するときは、パッチを外した zenoh-pico で別のビルドを作り、`BUILD_DIR` でそのビルドを指す。
+To check the behavior before the fix, make another build of zenoh-pico with the patch removed. Point `BUILD_DIR` at that build.

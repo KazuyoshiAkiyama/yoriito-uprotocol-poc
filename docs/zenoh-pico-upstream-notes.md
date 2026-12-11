@@ -1,77 +1,77 @@
-# zenoh-pico upstream 提出ノート
+# Notes for submitting the zenoh-pico fix upstream
 
-対象バグ: peer-mode stream reader（`src/transport/unicast/read.c` の `_z_unicast_peer_read`）で、TCP read がメッセージ長2バイトの途中で分割され、残りが次の read で揃った場合に `flow_state` が `_Z_FLOW_STATE_PENDING_SIZE` のまま残り、次のメッセージの先頭バイトを長さとして誤読してリンクが無言になる。
+The bug is in the peer-mode stream reader, `_z_unicast_peer_read` in `src/transport/unicast/read.c`. A TCP read splits in the middle of the 2 byte message length, and the rest arrives on the next read. `flow_state` stays `_Z_FLOW_STATE_PENDING_SIZE`. The reader then takes the first byte of the next message as the length. The link goes silent.
 
-ローカル修正: `scripts/patches/zenoh-pico-stream-size-split.patch`（PENDING_SIZE ケースでメッセージ全体が揃った時点で `flow_state = _Z_FLOW_STATE_INACTIVE` に戻す2行追加）。
+The local fix is `scripts/patches/zenoh-pico-stream-size-split.patch`. It adds 2 lines in the PENDING_SIZE case. Once the whole message is present, those lines set `flow_state = _Z_FLOW_STATE_INACTIVE`.
 
-調査日: 2026-12-05。出典は末尾。
+The investigation date is 2026-12-05. Sources are at the end.
 
-## バグの存在範囲と提出先ブランチ
+## Where the bug is, and which branch to target
 
-- **main（60306bc、2026-11-09 時点）に存在**。ローカルの .deps チェックアウトがこの版で、パッチの適用先。
-- **リリース 1.10.2（タグ `1.10.2`）にも同一コードが存在**することを実物で確認した。つまり現行リリースに実在するバグ。
-- 提出先は **main**。リリースブランチ（`release/1.10.2` 等）はメンテナが main から切って戻す運用で、外部コントリビュータの修正は main 向け PR が標準。バックポート要否はメンテナ判断に委ねる（PR 本文で「1.10.2 でも再現する」と書いておくと判断材料になる）。
+- The bug is on main (60306bc, as of 2026-11-09). The local .deps checkout is this revision, and it is where the patch applies.
+- The same code is in release 1.10.2 (tag `1.10.2`). This was checked on the real tree. The bug is in the current release.
+- The target is main. Release branches such as `release/1.10.2` are cut from main and merged back by the maintainers. For an outside contributor, a PR against main is the standard. Whether to backport is the maintainer's call. Say in the PR body that it also reproduces on 1.10.2. That gives them the fact they need.
 
-## 提出に必要な手順チェックリスト
+## Checklist for the submission
 
-1. Eclipse Foundation アカウントを作成し、ECA に電子署名する（後述。本人のみ可）。
-2. GitHub のコミット用メールアドレスを、ECA を署名した Eclipse アカウントのメールアドレスと一致させる。ECA チェックは PR 時に自動で走り、不一致だとブロックされる。
-3. Issue を先に立てる。CONTRIBUTING.md に必須とは書かれていないが、リポジトリには bug report テンプレート（タイトル接頭辞 `[Bug]`、ラベル `bug`）があり、PR テンプレートにも Related Issues 欄（`Fixes #123` 形式）がある。バグ修正は Issue 先行が実質の作法。
-   - Issue に書く内容: バグの説明、再現手順（必須欄）、System info（プラットフォーム、CPU、zenoh のバージョン/コミット。必須欄）。
-   - 再現条件の要点: peer モード + TCP、受信側で長さプレフィックス（2バイト）が read 境界で分割されること。高負荷時に発生しやすく、通常負荷では踏みにくい点も明記する。
-4. `eclipse-zenoh/zenoh-pico` を fork し、main から作業ブランチを切る。
-5. 修正を実装する。コメントは最小限に（後述のスタイル参照）。ローカルのパッチはコメント1行を含むが、upstream のコードベースはコメントが少なく、状態遷移の説明は PR 本文に書く方が通りやすい。
-6. 回帰テストを添える（後述のテスト要件参照）。
-7. clang-format をかける（CI で dry-run チェックがあり、違反は落とされる）。
-8. ローカルでテストを実行する: `Z_FEATURE_LINK_TLS=1 Z_FEATURE_LOCAL_QUERYABLE=1 Z_FEATURE_LOCAL_SUBSCRIBER=1 Z_FEATURE_UNSTABLE_API=1 CMAKE_GENERATOR=Ninja ASAN=ON make BUILD_TYPE=Debug test`（CI の unit test ジョブと同一条件。ASan 有効）。
-9. コミットは `git commit -s` で Signed-off-by を付ける（必須。後述）。
-10. fork へ push し、main 向けに PR を作る。PR テンプレートの3節（What does this PR do? / Why is this change needed? / Related Issues）を埋める。
-11. CI を確認する。主なジョブ: unit tests（ASan）、clang-format、c99 コンパイルチェック、valgrind メモリリーク、各種プラットフォームビルド。生成ファイル同期チェック（`include/zenoh-pico.h` と `library.json` が version.txt と同期しているか）もあるが、今回の変更範囲では無関係。
+1. Create an Eclipse Foundation account and sign the ECA. Details are below. Only you can do this.
+2. Make the GitHub commit email match the email of the Eclipse account that signed the ECA. The ECA check runs on its own when you open the PR. A mismatch blocks the PR.
+3. Open an Issue first. CONTRIBUTING.md does not say this is required. The repo has a bug report template. The title prefix is `[Bug]`, and the label is `bug`. The PR template has a Related Issues field in the form `Fixes #123`. For a bug fix, opening the Issue first is the practice people follow.
+   - Put this in the Issue. Describe the bug, give reproduction steps (a required field), and fill System info (a required field). System info is the platform, the CPU, and the zenoh version or commit.
+   - State the reproduction conditions. Use peer mode and TCP, and split the length prefix (2 bytes) on a read boundary at the receiver. Also say that high load makes it easier to hit and normal load makes it harder to hit.
+4. Fork `eclipse-zenoh/zenoh-pico` and cut a work branch from main.
+5. Implement the fix. Keep comments short. See the style notes below. The local patch has 1 comment line. The upstream tree has few comments. A state-transition note is more likely to be accepted in the PR body than in the code.
+6. Add a regression test. See the test requirements below.
+7. Run clang-format. CI has a dry-run check, and a violation fails the job.
+8. Run the tests locally with `Z_FEATURE_LINK_TLS=1 Z_FEATURE_LOCAL_QUERYABLE=1 Z_FEATURE_LOCAL_SUBSCRIBER=1 Z_FEATURE_UNSTABLE_API=1 CMAKE_GENERATOR=Ninja ASAN=ON make BUILD_TYPE=Debug test`. This matches the CI unit test job. ASan is on.
+9. Commit with `git commit -s` so the commit has Signed-off-by. This is required. Details are below.
+10. Push to the fork and open a PR against main. Fill the 3 sections of the PR template. They are "What does this PR do?", "Why is this change needed?", and "Related Issues".
+11. Check CI. The main jobs are unit tests (ASan), clang-format, the c99 compile check, a valgrind leak check, and builds on the various platforms. There is also a generated-file sync check. It checks that `include/zenoh-pico.h` and `library.json` match version.txt. This change does not touch that check.
 
-## スタイル・形式の要点
+## Style and format
 
-### コードスタイル
+### Code style
 
-- `.clang-format` あり: Google ベース、インデント4、ColumnLimit 120、ポインタは右寄せ（`int *p` 形式）。CI ジョブ `clang-format` が `include/ src/ tests/ examples/` の全 `.h/.c` に `clang-format -n -Werror` をかけ、1件でも崩れると落ちる。
-- C99 でもコンパイルできることが CI で別途チェックされる。C11 以降の記法は使わない。
-- 命名は既存踏襲: 内部関数は `_z_` 接頭辞、状態定数は `_Z_FLOW_STATE_*`。今回の修正は既存の代入文の追加のみで新規命名は不要。
-- ファイル冒頭のライセンスヘッダ（EPL-2.0 OR Apache-2.0、SPDX 行付き）は既存ファイルでは変更不要。新規ファイルを作る場合は同じヘッダを付ける。
+- There is a `.clang-format`. It is based on Google, with indent 4, ColumnLimit 120, and pointers aligned right, as in `int *p`. The CI job `clang-format` runs `clang-format -n -Werror` on every `.h/.c` file under `include/ src/ tests/ examples/`. If 1 file is off, the job fails.
+- CI also checks that the code compiles as C99. Do not use C11 syntax or anything later.
+- Follow the names already in the tree. Internal functions use the `_z_` prefix. State constants use `_Z_FLOW_STATE_*`. This fix only adds an assignment of the existing kind. No new name is needed.
+- The license header at the top of a file is EPL-2.0 OR Apache-2.0, with an SPDX line. Do not change it on an existing file. On a new file, use the same header.
 
-### コミットメッセージ
+### Commit messages
 
-- Conventional Commits 形式が主流: `fix(transport): ...`、`fix(codec): ...` のように `type(scope): 要約`。main の最新コミットも `fix(codec): bound HELLO locator count by remaining bytes (#1237)`。
-- ただし接頭辞なしのタイトルもマージされている（例: "Check for ZID bounds when deserializing timestamps"）。必須ではないが、今回の変更は `fix(transport):` が自然。
-- squash マージ時に PR 番号 `(#NNNN)` が末尾に付く運用。コミット側で付ける必要はない。
-- **全コミットに `Signed-off-by: Name <email>` フッタが必須**（`git commit -s`）。CONTRIBUTING.md 明記。
+- Conventional Commits is the common form, as in `fix(transport): ...` and `fix(codec): ...`, that is `type(scope): ` followed by a summary. The latest commit on main is also `fix(codec): bound HELLO locator count by remaining bytes (#1237)`.
+- Titles with no prefix have been merged too. One of them is "Check for ZID bounds when deserializing timestamps". A prefix is not required. For this change, `fix(transport):` is the natural choice.
+- On a squash merge, the PR number `(#NNNN)` is added at the end. You do not add it on the commit.
+- Every commit must have a `Signed-off-by: Name <email>` footer (`git commit -s`). CONTRIBUTING.md says so.
 
-### PR の作法
+### How to shape the PR
 
-- テンプレート必須節: What / Why / Related Issues。
-- 外部コントリビュータの小規模な `fix(...)` PR は日常的にマージされている（直近でも transport の1件修正など）。2行の修正 + 回帰テストという形は実績のある粒度。
+- The required template sections are What, Why, and Related Issues.
+- Small `fix(...)` PRs from outside contributors are merged as a normal matter. A recent example is 1 transport fix, among others. A 2 line fix plus a regression test is a size that has landed before.
 
-## テスト要件
+## Test requirements
 
-- テストは `tests/` 直下に C ファイルを置き、ルート `CMakeLists.txt` に `add_executable(...)` と `add_test(...)` の2行を対で登録する方式（tests 専用の CMakeLists はない）。実行は `make test`（内部で ctest）。
-- 既存の peer unicast テストは `tests/z_test_peer_unicast.c`（公開 API で2ノードを立てる統合寄りのテスト）。
-- このバグの回帰テストの置き場の候補:
-  1. **新規 unit test ファイル**（例: `tests/z_transport_unicast_read_test.c`）を CMakeLists に登録する。ただし対象関数は static で、ソケットを介する経路なので、単体で直接叩くにはリンク層の差し替えが必要になる場合がある。
-  2. **`z_test_peer_unicast` の拡張**: 実ソケット越しに「長さプレフィックスが分割される」状況を意図的に作る（送信側で2バイトを分けて送る中継を挟む等）。再現性は高いがテストが重くなる。
-  3. Python 統合テスト（`tests/*.py`、`integration.yaml` で実行）: toxiproxy を使う接続回復テストの前例（`ci: use toxiproxy to test connection restore`）があり、分割送信の再現にはこの層が一番素直。
-- どの形が好まれるかはメンテナ次第。Issue の段階で「回帰テストはどの形がよいか」を一言添えておくと PR での手戻りが減る。
-- CI の unit test は ASan 有効 + 別ジョブで valgrind。メモリ関連の退行があると落ちる（今回の変更は確保・解放に触らない）。
+- Put a C file directly under `tests/`, and register a pair of lines in the root `CMakeLists.txt`, `add_executable(...)` and `add_test(...)`. That pair is 2 lines. There is no CMakeLists that belongs only to tests. Run them with `make test`, which calls ctest.
+- The existing peer unicast test is `tests/z_test_peer_unicast.c`. It is closer to an integration test, and it brings up 2 nodes through the public API.
+- Places a regression test for this bug could go:
+  1. A new unit test file, for example `tests/z_transport_unicast_read_test.c`, registered in CMakeLists. The target function is static, and the path goes through a socket. Calling it directly on its own may require a stand-in for the link layer.
+  2. Extend `z_test_peer_unicast`. Over a real socket, force the case where the length prefix is split. One way is a relay on the sender that sends the 2 bytes apart, and similar setups. Reproduction is reliable, but the test gets heavy.
+  3. A Python integration test (`tests/*.py`, run by `integration.yaml`). There is already a connection-restore test that uses toxiproxy, `ci: use toxiproxy to test connection restore`. This layer is the most direct place to reproduce a split send.
+- Which shape the maintainers want is up to them. At Issue time, add a short note that asks which regression-test shape they prefer. That cuts rework on the PR.
+- CI unit tests run with ASan, and a separate job runs valgrind. A memory regression fails the job. This change does not allocate or free.
 
-## ユーザー本人でないとできない手続き
+## Steps only you can do
 
-- **Eclipse Foundation アカウント作成**（accounts.eclipse.org）と **ECA（Eclipse Contributor Agreement）への電子署名**（eclipse.org/legal/ECA.php）。代理不可。
-  - ECA は3年ごとに再確認が必要（署名時に案内される）。
-  - 署名に使うメールアドレス = GitHub コミットの author メール = Eclipse アカウントのメール、の3点を一致させること。不一致だと ECA チェックで PR が止まる。
-- **GitHub で fork する操作と PR の作成**は本人の GitHub アカウント（KazuyoshiAkiyama）で行う。push 用の認証も本人のものが必要。
-- Signed-off-by は DCO（Developer Certificate of Origin）への同意表明を兼ねる。本人が内容を理解して `git commit -s` するのが前提の仕組みなので、コミット作成自体も本人の手で行うのが筋。
+- Create an Eclipse Foundation account (accounts.eclipse.org) and sign the ECA, the Eclipse Contributor Agreement (eclipse.org/legal/ECA.php). Nobody else can sign for you.
+  - The ECA has to be confirmed again every 3 years. You are told that when you sign.
+  - Make these 3 emails match. They are the email you use to sign, the GitHub commit author email, and the Eclipse account email. If they differ, the ECA check stops the PR.
+- Create the fork and the PR with your own GitHub account (KazuyoshiAkiyama). The credentials used to push must be yours too.
+- Signed-off-by also states that you agree to the DCO, the Developer Certificate of Origin. The mechanism assumes that you understand the text and that you run `git commit -s` yourself. You should create the commit yourself too.
 
-## 出典
+## Sources
 
-- zenoh-pico リポジトリ（main @ 60306bc、ローカル .deps チェックアウトで実物確認）: `CONTRIBUTING.md`、`.clang-format`、`.github/pull_request_template.md`、`.github/ISSUE_TEMPLATE/bug_report.yml`、`.github/workflows/ci.yml`、`CMakeLists.txt`（テスト登録部）、`version.txt`（1.10.2）
-- タグ `1.10.2` の `src/transport/unicast/read.c`（一時クローンで実物確認、確認後削除）
-- マージ済み PR 一覧: https://github.com/eclipse-zenoh/zenoh-pico/pulls?q=is%3Apr+is%3Amerged
-- Eclipse Contributor Agreement: https://www.eclipse.org/legal/eca/eca.html
-- Eclipse の Git 経由コントリビューション手順: https://wiki.eclipse.org/Development_Resources/Contributing_via_Git
+- The zenoh-pico repo, main at 60306bc, checked on the local .deps checkout. The files are `CONTRIBUTING.md`, `.clang-format`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/workflows/ci.yml`, `CMakeLists.txt` (the test registration part), and `version.txt` (1.10.2).
+- `src/transport/unicast/read.c` at tag `1.10.2`. It was checked on a temporary clone, and the clone was deleted after that check.
+- Merged PR list, https://github.com/eclipse-zenoh/zenoh-pico/pulls?q=is%3Apr+is%3Amerged
+- Eclipse Contributor Agreement, https://www.eclipse.org/legal/eca/eca.html
+- Eclipse steps for contributing through Git, https://wiki.eclipse.org/Development_Resources/Contributing_via_Git

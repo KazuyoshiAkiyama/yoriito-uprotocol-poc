@@ -1,10 +1,10 @@
 {
  "base_commit": "522ce2c2de26889be2b995482276972d4734e4d3",
  "conditions": {
-  "machine": "4 vCPU の VM（AMD EPYC 9D25、メモリ 7.7 GB、Linux 7.0.0-44、コンテナ内）。全プロセスが同一マシン上で、リンクはすべて loopback。GCC 13.3.0。",
-  "load": "測定専用にはできなかった。各実行の直後の 1 分間 loadavg は 0.47〜2.26（docs/perf-compare/inline/conditions.txt）。前後を交互に実行して偏りを抑えた。ほかの測定とポートが重ならないよう、測定用のロックを取って実行した。",
-  "method": "scripts/run-net-bench.sh を変更せずに使い、VARIANTS=zenoh-inline で、基準コミットのビルドと変更後のビルドを 7 回ずつ交互に実行した（scripts/run-perf-compare.sh）。各実行の RPC p50（77 B、protobuf、5,000 回）を取り、7 回の中央値で比べた。除外した実行は無い。先に実施した 1 回目のキャンペーンは失敗と欠測があったので全体を破棄し、docs/perf-compare/inline-discarded に生データを残した。",
-  "changes_from_section_1": "「結果」の節とはマシンが違う（2 vCPU の Intel Xeon、Linux 6.18 から 4 vCPU の AMD EPYC、Linux 7.0 へ）。このため絶対値は「結果」の節と比べられない。各ケース 1 回の実行から 7 回の中央値に変えた。測定対象の L1 は zenoh-pico inline に限った。標本数、メッセージ、トポロジー、configs/bench は同じ。"
+  "machine": "A VM with 4 vCPUs (AMD EPYC 9D25, 7.7 GB of memory, Linux 7.0.0-44) runs inside a container. Every process is on that machine, and every link is loopback. The compiler is GCC 13.3.0.",
+  "load": "The machine was not reserved for this measurement. The 1-minute load average just after each run was 0.47 to 2.26 (docs/perf-compare/inline/conditions.txt). Runs alternated before and after to limit bias. A measurement lock kept these runs off the ports used by the other measurements.",
+  "method": "The comparison used scripts/run-net-bench.sh unchanged, with VARIANTS=zenoh-inline. scripts/run-perf-compare.sh ran the baseline build and the changed build 7 times each, alternating. Each run recorded RPC p50 for a 77 B protobuf payload over 5,000 calls. The comparison uses the median of the 7 runs. No run was excluded. The first campaign had failures and missing samples, so the whole campaign was discarded. The raw data remains in docs/perf-compare/inline-discarded.",
+  "changes_from_section_1": "The machine is not the one in the Results section. That section used a 2 vCPU Intel Xeon on Linux 6.18. This one is a 4 vCPU AMD EPYC on Linux 7.0. Absolute values cannot be compared with the Results section. The summary changed from one run per case to the median of 7 runs. The measured L1 is zenoh-pico inline only. The sample count, the messages, the topology, and configs/bench are the same."
  },
  "before_raw": [
   "docs/perf-compare/inline/before-1.jsonl",
