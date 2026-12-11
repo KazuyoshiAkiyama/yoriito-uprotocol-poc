@@ -10,7 +10,7 @@ constexpr uint8_t kFrameHelloAck = 0x11;
 constexpr uint8_t kFrameBye = 0x12;
 constexpr uint8_t kFrameData = 0x20;
 constexpr size_t kMaxPending = 256;
-}  // namespace
+}
 
 std::vector<uint8_t> FramedLink::ByeFrame() { return std::vector<uint8_t>(1, kFrameBye); }
 
@@ -30,7 +30,7 @@ void FramedLink::Close() {
   open_ = false;
   stop_.store(true);
   if (hello_thread_.joinable()) hello_thread_.join();
-  SendFrame(kFrameBye, nullptr, 0);  // best effort: lets the neighbour notice at once
+  SendFrame(kFrameBye, nullptr, 0);
   PipeClose();
   peer_seen_.store(false);
 }
@@ -38,7 +38,6 @@ void FramedLink::Close() {
 void FramedLink::HelloLoop() {
   while (!stop_.load()) {
     if (!peer_seen_.load()) SendFrame(kFrameHello, nullptr, 0);
-    // 200 ms period, but wake up quickly on Close().
     for (int k = 0; k < 20 && !stop_.load(); ++k)
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -54,9 +53,6 @@ bool FramedLink::SendFrame(uint8_t kind, const uint8_t* data, size_t len) {
 
 bool FramedLink::SendRaw(const uint8_t* data, size_t len) {
   if (!peer_seen_.load()) {
-    // Before the first handshake: queue briefly (start-up ordering). After a
-    // neighbour has gone away: drop — whoever attaches next must not be fed
-    // messages that were meant for its predecessor.
     if (ever_seen_.load()) return false;
     std::lock_guard<std::mutex> lk(queue_mu_);
     if (pending_.size() >= kMaxPending) return false;
@@ -111,4 +107,4 @@ bool ParseEndpoint(const std::string& endpoint, std::string& host, int& port) {
   return port > 0 && port < 65536;
 }
 
-}  // namespace transport_l1
+}

@@ -1,7 +1,3 @@
-// Codec Port: serializes transport_port::WireMessage.
-// Protocol Buffers is the default (the design reuses the Yoriito VISS
-// protobuf premise); MessagePack and JSON are selectable alternatives so
-// the PoC can compare size and encode/decode cost on identical payloads.
 #pragma once
 
 #include <cstdint>
@@ -26,4 +22,4 @@ std::unique_ptr<ICodec> MakeJsonCodec();
 // "protobuf" | "msgpack" | "json" (default: protobuf)
 std::unique_ptr<ICodec> MakeCodec(const std::string& name);
 
-}  // namespace signal_codec
+}

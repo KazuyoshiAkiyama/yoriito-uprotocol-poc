@@ -1,10 +1,4 @@
 #!/bin/bash
-# Regression test for the non-idempotent scenario: start ONE stack and run the
-# hpc-app scenario twice in a row without restarting anything in between.
-# Both runs must end ALL PASS with the same number of checks. At adfc910 the
-# second run failed "throttle with EPB on rejected EPB_ENGAGED", because the
-# first run left the parking brake released and the scenario took the
-# power-on vehicle state for granted.
 set -u
 . "$(dirname "$0")/stack.sh"
 trap 'stack_stop 10' EXIT

@@ -1,6 +1,3 @@
-// L1 "zenoh": one dedicated zenoh-pico peer session per link, a single key
-// expression, uP-L2 frames as payloads. zenoh-pico is used purely as a byte
-// pipe: no zenoh routing, discovery or key-space design is relied upon.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -21,10 +18,6 @@ namespace {
 constexpr const char* kKeyExpr = "up/link";
 constexpr size_t kMaxQueued = 1024;
 constexpr int kStallMs = 2000;
-// How long the sender thread keeps polling for the next frame after its queue
-// ran empty, before it blocks on the condition variable. Waking a blocked
-// thread costs several microseconds per frame; a request/response exchange
-// whose round trip fits in this window never pays that.
 constexpr int kSpinUs = 200;
 
 int64_t NowMs() {
@@ -45,12 +38,12 @@ inline void CpuRelax() {
 // that a sender stuck inside zenoh-pico can be abandoned safely (see below).
 struct Tx {
   std::mutex mu;
-  std::condition_variable cv;        // sender: work available / stop
-  std::condition_variable space_cv;  // callers: room in the queue again
+  std::condition_variable cv;
+  std::condition_variable space_cv;
   std::deque<std::vector<uint8_t>> queue;
-  std::atomic<size_t> queued{0};  // == queue.size(), readable without the lock
+  std::atomic<size_t> queued{0};
   bool stop = false;
-  std::atomic<int64_t> put_started_ms{0};  // != 0 while inside z_put
+  std::atomic<int64_t> put_started_ms{0};
   std::atomic<bool> stalled{false};
   z_owned_session_t session;
   z_owned_subscriber_t sub;
@@ -91,7 +84,7 @@ void SenderLoop(std::shared_ptr<Tx> tx) {
     {
       std::unique_lock<std::mutex> lk(tx->mu);
       tx->cv.wait(lk, [&] { return tx->stop || !tx->queue.empty(); });
-      if (tx->queue.empty()) return;  // stop requested and drained
+      if (tx->queue.empty()) return;
       frame.swap(tx->queue.front());
       tx->queue.pop_front();
       tx->queued.store(tx->queue.size(), std::memory_order_release);
@@ -130,7 +123,7 @@ class ZenohLink : public FramedLink {
   std::shared_ptr<Tx> tx_;
   std::thread sender_;
   bool inline_send_ = false;
-  std::mutex put_mu_;  // inline mode only
+  std::mutex put_mu_;
 };
 
 void SampleCallback(z_loaned_sample_t* sample, void* arg) {
@@ -188,7 +181,6 @@ void ZenohLink::PipeClose() {
       tx_->stop = true;
     }
     tx_->cv.notify_all();
-    // Give the sender a moment to flush (the BYE frame is in the queue).
     const int64_t until = NowMs() + 500;
     while (NowMs() < until) {
       {
@@ -232,9 +224,6 @@ bool ZenohLink::PipeSend(const uint8_t* frame, size_t len) {
     return false;
   }
   {
-    // Queue full = the sender is slower than the caller: apply back-pressure
-    // (as an inline z_put would) rather than dropping, but never for longer
-    // than it takes to recognise a stuck sender.
     std::unique_lock<std::mutex> lk(tx_->mu);
     while (tx_->queue.size() >= kMaxQueued) {
       if (tx_->stop || SenderStuck()) return false;
@@ -246,10 +235,10 @@ bool ZenohLink::PipeSend(const uint8_t* frame, size_t len) {
   tx_->cv.notify_one();
   return true;
 }
-}  // namespace
+}
 
 std::unique_ptr<transport_port::ILink> MakeZenohLink(const transport_port::LinkEndpoint& ep) {
   return std::unique_ptr<transport_port::ILink>(new ZenohLink(ep));
 }
 
-}  // namespace transport_l1
+}

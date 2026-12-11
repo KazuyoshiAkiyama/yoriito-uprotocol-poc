@@ -52,8 +52,8 @@ class ZoneProvider {
   std::string zone_;
   transport_port::ITransport* transport_;
   pal::IPal* pal_;
-  std::map<std::string, Entry> entries_;  // path -> entry (owned signals only)
-  std::map<std::string, std::set<std::string>> subscribers_;  // path -> consumer nodes
+  std::map<std::string, Entry> entries_;
+  std::map<std::string, std::set<std::string>> subscribers_;
   std::mutex mu_;
   pal::VehicleState vehicle_;
   bool plant_up_ = false;
@@ -62,4 +62,4 @@ class ZoneProvider {
   uint64_t command_seq_ = 0;
 };
 
-}  // namespace zone_ecu
+}

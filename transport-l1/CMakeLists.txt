@@ -1,6 +1,3 @@
-# transport-l1: the concrete L1 byte pipes behind transport_port::ILink.
-# uP-L2 (transport-uprotocol) links this library but only ever includes
-# transport_l1/factory.hpp; nothing above uP-L2 knows which L1s exist.
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
   pkg_check_modules(MOSQUITTO QUIET libmosquitto)

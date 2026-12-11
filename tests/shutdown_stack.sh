@@ -1,28 +1,10 @@
 #!/bin/bash
-# Repro test for "zone-ecu hangs on shutdown": start a stack, put it in one of
-# the situations below, send SIGTERM to every process and require each one to
-# be gone within LIMIT seconds (default 10). A process that is still alive is
-# reported by name, its thread backtraces are saved when gdb is available, and
-# the test fails.
-#
-#   tests/shutdown_stack.sh [mode ...]      one fresh stack per mode
-# Modes:
-#   idle          nothing but the settled stack
-#   scenario      after a complete hpc-app scenario
-#   under-load    while tests/rpc_stress.cpp is firing RPCs (it is stopped too)
-#   plant-down    plant killed 2 s earlier (what run-demo.sh --check does
-#                 right before its own cleanup): ECUs are in the PAL reconnect loop
-#   dead-routers  all four routers SIGKILLed 1 s earlier: the ECUs' uplink
-#                 neighbour died without a BYE and the ECUs keep publishing into it
-#   startup       SIGTERM 1.5 s after the ECUs were started (links still settling)
-# Default (ctest): under-load plant-down dead-routers.
 set -u
 . "$(dirname "$0")/stack.sh"
 LIMIT=${SHUTDOWN_LIMIT_S:-10}
 trap 'stack_stop "$LIMIT"' EXIT
 [ $# -gt 0 ] || set -- under-load plant-down dead-routers
 
-# Like stack_start, but without the final settle wait.
 stack_start_no_settle() {
   local n
   STACK_PIDS=""; STACK_NAMES=""
@@ -73,7 +55,6 @@ for mode in "$@"; do
   fi
   if [ -n "$load_pid" ]; then kill "$load_pid" 2>/dev/null; wait "$load_pid" 2>/dev/null; fi
   : > "$STACK_LOGDIR/shutdown-times.txt"
-  # The next stack needs the listen ports back.
   for _ in $(seq 1 20); do
     ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE ':(9600|95[0-9][0-9])$' || break
     sleep 0.5

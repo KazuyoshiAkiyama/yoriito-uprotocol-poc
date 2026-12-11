@@ -75,8 +75,8 @@ class ProtobufCodec : public ICodec {
   }
 };
 
-}  // namespace
+}
 
 std::unique_ptr<ICodec> MakeProtobufCodec() { return std::unique_ptr<ICodec>(new ProtobufCodec()); }
 
-}  // namespace signal_codec
+}

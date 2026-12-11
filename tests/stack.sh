@@ -1,12 +1,3 @@
-# Shared by the stack-level tests (sourced, not executed): brings up the same
-# ten processes as scripts/run-demo.sh, with the same settle waits, and stops
-# them with a bounded SIGTERM. Fixed localhost ports: one stack at a time.
-#
-#   stack_start            plant, 4 routers, 5 zone ECUs; logs in $STACK_LOGDIR
-#   stack_stop <limit_s>   SIGTERM everything; returns 1 and lists the names in
-#                          $STACK_SLOW if a process outlives the limit (those
-#                          are then SIGKILLed so the ports are freed)
-#   stack_kill <name> <signal>   signal one process of the stack by name
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD=${BUILD_DIR:-$ROOT/build}
 STACK_LOGDIR=$(mktemp -d /tmp/poc-stack.XXXXXX)
@@ -14,7 +5,7 @@ STACK_PIDS=""
 STACK_NAMES=""
 STACK_SLOW=""
 
-stack_spawn() { # name, command...
+stack_spawn() {
   local name=$1; shift
   ( cd "$ROOT" && exec "$@" ) > "$STACK_LOGDIR/$name.log" 2>&1 &
   STACK_PIDS="$STACK_PIDS $!"
@@ -36,7 +27,7 @@ stack_start() {
   sleep 7
 }
 
-stack_pid() { # name -> pid
+stack_pid() {
   set -- "$1" $STACK_PIDS
   local want=$1 n; shift
   for n in $STACK_NAMES; do
@@ -46,20 +37,20 @@ stack_pid() { # name -> pid
   return 1
 }
 
-stack_kill() { # name, signal
+stack_kill() {
   local p
   p=$(stack_pid "$1") || return 1
   kill -"$2" "$p" 2>/dev/null
 }
 
-stack_alive() { # pid; a zombie counts as exited
+stack_alive() {
   local st
   st=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
   case "$st" in Z*|"") return 1;; esac
   return 0
 }
 
-stack_stop() { # limit in seconds
+stack_stop() {
   local limit=$1 p n left still deadline
   local t0 dt
   STACK_SLOW=""
@@ -88,7 +79,6 @@ stack_stop() { # limit in seconds
     sed -i "s/^pid $p /$n (pid $p) /" "$STACK_LOGDIR/shutdown-times.txt" 2>/dev/null
     case " $left " in *" $p "*)
       STACK_SLOW="$STACK_SLOW $n"
-      # Keep the evidence of where it is stuck before freeing the ports.
       command -v gdb > /dev/null && timeout 20 gdb -p "$p" -batch -ex 'thread apply all bt' \
         > "$STACK_LOGDIR/$n.hang-backtrace.txt" 2>&1
       echo "$n (pid $p) STILL ALIVE $limit s after SIGTERM; SIGKILL sent" >> "$STACK_LOGDIR/shutdown-times.txt"
@@ -96,7 +86,7 @@ stack_stop() { # limit in seconds
     esac
   done
   echo "--" >> "$STACK_LOGDIR/shutdown-times.txt"
-  wait $STACK_PIDS 2>/dev/null   # reap; only the stack, not the caller's other jobs
+  wait $STACK_PIDS 2>/dev/null
   STACK_PIDS=""; STACK_NAMES=""
   [ -z "$STACK_SLOW" ]
 }

@@ -143,7 +143,6 @@ void ZoneProvider::HandleGet(const tp::WireMessage& req, bool target_only) {
       resp.reason = "no target has been set";
     }
   } else {
-    // A stale value must never be presented as the current value.
     resp.has_value = e.current.availability == Availability::Available && e.current.has_value;
     resp.value = e.current.value;
     resp.has_target = e.has_target;
@@ -196,7 +195,6 @@ void ZoneProvider::HandleSetTarget(const tp::WireMessage& req) {
   }
   if (!plant_up_) return reject(ResultCode::Unavailable, "plant link is down");
 
-  // State-dependent validation against the plant-reported vehicle state.
   const std::string& path = req.signal_path;
   if (path == "Vehicle.Powertrain.Transmission.SelectedGear") {
     auto cur = entries_.find(path);
@@ -260,4 +258,4 @@ void ZoneProvider::HandleSubscribe(const tp::WireMessage& req, bool subscribe) {
   Respond(req, resp);
 }
 
-}  // namespace zone_ecu
+}

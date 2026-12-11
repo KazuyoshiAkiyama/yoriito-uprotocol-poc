@@ -40,7 +40,7 @@ def us(v):
 
 
 def table(header, lines):
-    text = lambda i: all(not l[i][:1].isdigit() for l in lines) if lines else i == 0  # text column -> left
+    text = lambda i: all(not l[i][:1].isdigit() for l in lines) if lines else i == 0
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" if text(i) else "---:" for i in range(len(header))) + "|"]
     out += ["| " + " | ".join(l) + " |" for l in lines]
     return "\n".join(out)
@@ -48,7 +48,6 @@ def table(header, lines):
 
 out = []
 
-# ---- 1. RPC latency by L1 and topology (small message) ----
 out.append("### 4.1 RPC round-trip latency for a small protobuf message, in µs\n")
 out.append("The request is 77 B and the response is about the same size. 1 request is in flight at a time.\n")
 lines = []
@@ -61,7 +60,6 @@ for v in VARIANTS:
                       us(r["max_us"]), us(r["mean_us"]), f'{r["rps"]:,.0f}', str(r["failed"])])
 out.append(table(["L1", "path", "p50", "p90", "p99", "p99.9", "max", "mean", "round trips/s", "failed"], lines))
 
-# ---- 2. Router relay cost ----
 out.append("\n### 4.2 Cost of a router relay, as the difference in RPC p50, in µs\n")
 out.append("Per router, the round trip passes through the router twice, once for the request and once for the response. It also adds one L1 round trip on one link.\n")
 lines = []
@@ -74,7 +72,6 @@ for v in VARIANTS:
                   us((b["p50_us"] - d["p50_us"]) / 2)])
 out.append(table(["L1", "direct", "1 router", "2 routers", "added by router 1", "added by router 2", "mean per router"], lines))
 
-# ---- 3. message size ----
 out.append("\n### 4.3 Effect of message size on RPC p50 and p99, in µs, with protobuf and 1 router\n")
 pads = sorted({r["pad"] for r in rows if r["test"] == "rpc"})
 hdr = ["L1"]
@@ -90,7 +87,6 @@ for v in VARIANTS:
     lines.append(line)
 out.append(table(hdr, lines))
 
-# ---- 4. codec through the path ----
 out.append("\n### 4.4 Effect of the codec on RPC, including the path, through 2 routers, in µs\n")
 lines = []
 for v in ["zenoh", "tcp", "mqtt-qos0"]:
@@ -104,7 +100,6 @@ for v in ["zenoh", "tcp", "mqtt-qos0"]:
                       us(big["p99_us"]) if big and big.get("n") else "-"])
 out.append(table(["L1", "codec", "small request", "small p50", "small p99", "large request", "large p50", "large p99"], lines))
 
-# ---- 5. pub/sub paced ----
 out.append("\n### 4.5 One-way pub/sub delay distribution when sending at 1,000 msg/s, 66 B, in µs\n")
 lines = []
 for v in VARIANTS:
@@ -116,7 +111,6 @@ for v in VARIANTS:
                       us(r["max_us"]), f'{r["received"]:,} / {r["sent"]:,}', str(r["out_of_order"])])
 out.append(table(["L1", "path", "p50", "p90", "p99", "p99.9", "max", "received / sent", "reordering"], lines))
 
-# ---- 6. pub/sub flood ----
 out.append("\n### 4.6 Pub/sub throughput with an unlimited send, 66 B\n")
 out.append("The receiver records the arrival rate and the loss. The p50 delay includes queue time when sending is faster than receiving.\n")
 lines = []
@@ -130,7 +124,6 @@ for v in VARIANTS:
                       f"{loss:.1f} %", f'{r["p50_us"] / 1000:,.1f} ms' if r.get("n") else "-"])
 out.append(table(["L1", "path", "received msg/s", "received / sent", "loss", "delay p50"], lines))
 
-# ---- 7. start-up ----
 out.append("\n### 4.7 Startup time until the link is up, in ms\n")
 out.append("The client connects to a router that is already up. One column is the time until the handshake finishes (WaitReady). The other is the time until the first RPC succeeds.\n")
 lines = []
@@ -144,7 +137,6 @@ for v in ["zenoh", "tcp", "mqtt-qos0"]:
                   f"{statistics.median(fr):.0f}"])
 out.append(table(["L1", "trials", "link up, median", "min", "max", "first successful RPC, median"], lines))
 
-# ---- 8. real stack ----
 out.append("\n### 4.8 Check against the real stack, through the Signal API, in µs\n")
 out.append("The run starts the plant, 4 routers, and 5 zone ECUs. A node in the same role as hpc-app calls a real ECU through SignalClient.\n")
 lines = []

@@ -1,9 +1,4 @@
 #!/bin/bash
-# Regenerate the signal-gui view screenshots in docs/ (needs Xvfb + ImageMagick).
-# Brings up plant + routers + ECUs headless, poses the vehicle through the
-# Signal API (hpc-app --set), then captures signal-gui once per view.
-#
-#   scripts/screenshot-gui-views.sh [outdir]      (default: docs)
 set -u
 cd "$(dirname "$0")/.."
 BUILD=${BUILD_DIR:-$PWD/build}
@@ -21,7 +16,6 @@ sleep 2
 for z in central front chassis powertrain rear; do start $z-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/$z-ecu.conf --zone $z; done
 sleep 7
 
-# Pose: lamps on, left indicator, door + trunk open, wipers, some steering.
 "$BUILD/hpc-app/hpc-app" --config configs/hpc-app.conf \
   --set Vehicle.Body.Lights.Headlights=LowBeam \
   --set Vehicle.Body.Lights.Taillights=true \

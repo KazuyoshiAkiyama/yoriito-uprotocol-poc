@@ -1,4 +1,3 @@
-// Codec Port round-trip tests: every codec must reproduce the same message.
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -78,11 +77,10 @@ int main() {
         ++g_fail;
       }
     }
-    // Cross-check: a truncated buffer must fail cleanly, not crash.
     std::vector<uint8_t> buf;
     c->Encode(Sample(0), buf);
     tp::WireMessage out;
-    c->Decode(buf.data(), buf.size() / 2, out);  // result may vary; must not crash
+    c->Decode(buf.data(), buf.size() / 2, out);
   }
   std::printf(g_fail == 0 ? "codec-test: ALL PASS\n" : "codec-test: %d FAILURES\n", g_fail);
   return g_fail == 0 ? 0 : 1;

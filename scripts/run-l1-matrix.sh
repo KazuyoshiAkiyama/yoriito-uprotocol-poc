@@ -1,10 +1,4 @@
 #!/bin/bash
-# L1 swap demo: run the very same check scenario (scripts/run-demo.sh --check)
-# once per L1 under uP-L2 — same binaries, same node configs, only the POC_L1
-# environment variable differs — and print a summary table.
-#
-#   scripts/run-l1-matrix.sh            # zenoh, tcp, mqtt, mixed
-#   scripts/run-l1-matrix.sh tcp mqtt   # a subset
 set -u
 cd "$(dirname "$0")/.."
 MIXED="zenoh,9511=tcp,9512=mqtt,9503=tcp,9531=mqtt,9505=tcp"

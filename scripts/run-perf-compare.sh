@@ -1,14 +1,4 @@
 #!/bin/bash
-# Before/after comparison of an optimization: run scripts/run-net-bench.sh,
-# unchanged, against two build directories in turn and keep every raw result.
-# docs/perf-compare.json is derived from the raw files by scripts/perf-compare.py.
-#
-#   scripts/run-perf-compare.sh <before-build-dir> <after-build-dir> [out-dir] [reps]
-#     out-dir default: docs/perf-compare    reps default: 7
-#
-# One repetition = one full run-net-bench.sh run per side (VARIANTS, default
-# "zenoh tcp"). The side that goes first alternates between repetitions, so a
-# drift of the machine during the campaign does not favour one side.
 set -u
 cd "$(dirname "$0")/.."
 [ $# -ge 2 ] || { echo "usage: $0 <before-build-dir> <after-build-dir> [out-dir] [reps]"; exit 2; }

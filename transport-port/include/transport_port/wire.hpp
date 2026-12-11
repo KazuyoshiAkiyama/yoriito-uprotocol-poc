@@ -1,10 +1,3 @@
-// Transport Port: the seam between the Signal API layer and the wire.
-// Messages are addressed with uProtocol-style URIs: the authority is the
-// node name (e.g. "front-ecu"), the resource is the VSS signal path.
-// Implementations: transport-uprotocol (uP-L2; its L1 is swappable behind
-// transport_port::ILink, see link.hpp), transport-loopback (in-process, for
-// tests). A SOME/IP or gRPC adapter can implement the same interface later
-// without touching the Signal API layer.
 #pragma once
 
 #include <cstdint>
@@ -26,8 +19,6 @@ enum class Method {
   NotifyCurrent,  // used with MsgType::Publish
 };
 
-// Flat wire message. The Codec Port (signal-codec) serializes this struct;
-// the same logical message exists in protobuf / MessagePack / JSON form.
 struct WireMessage {
   MsgType type = MsgType::Publish;
   Method method = Method::None;
@@ -64,4 +55,4 @@ class ITransport {
 
 int64_t NowMs();
 
-}  // namespace transport_port
+}

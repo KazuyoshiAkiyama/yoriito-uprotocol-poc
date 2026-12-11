@@ -42,7 +42,7 @@ bool ReadExact(int fd, uint8_t* buf, size_t len) {
   return true;
 }
 
-}  // namespace
+}
 
 PlantPalClient::PlantPalClient(std::string zone, std::string host, int port)
     : zone_(zone), host_(host), port_(port) {}
@@ -107,15 +107,12 @@ void PlantPalClient::IoLoop() {
     inet_pton(AF_INET, host_.c_str(), &addr.sin_addr);
     if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
       ::close(fd);
-      // Plant may not be up yet (or went down): retry. LinkUp stays false,
-      // so the provider surfaces Availability=Unavailable meanwhile.
       for (int k = 0; k < 10 && run_.load(); ++k)
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
       continue;
     }
     fd_ = fd;
     link_up_.store(true);
-    // Read frames until the connection drops.
     while (run_.load()) {
       uint8_t hdr[4];
       if (!ReadExact(fd, hdr, 4)) break;
@@ -140,4 +137,4 @@ void PlantPalClient::IoLoop() {
   }
 }
 
-}  // namespace pal
+}

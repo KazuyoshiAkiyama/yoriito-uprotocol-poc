@@ -1,24 +1,3 @@
-// net-bench: measurements THROUGH the communication path (uP-L2 + codec +
-// L1 + Routers), as opposed to codec-bench, which measures the codec alone.
-//
-//   net-bench server --config <node.conf>
-//       Echo node. Answers GetCurrent / SubscribeCurrent RPCs, and on a
-//       SetTarget of "bench.pub" = "<count>,<pad>,<rate>" publishes <count>
-//       NotifyCurrent messages on "bench.stream" (<rate> msgs/s, 0 = as fast
-//       as possible), each stamped with the send time (CLOCK_MONOTONIC ns).
-//
-//   net-bench client --config <node.conf> --sink <server node> --label <text>
-//       [--rpc N] [--pads a,b,c] [--pub N --rate R] [--flood N] [--flood-pad P]
-//       Measures, in this order: link-up time, RPC round-trip latency per
-//       payload padding, paced pub/sub latency, unthrottled pub/sub
-//       throughput. One JSON object per line on stdout.
-//
-//   net-bench signal --config configs/hpc-app.conf [--n N] --label <text>
-//       Cross-check through the real Signal API against the real demo stack
-//       (SignalClient::GetCurrent / SetTarget against real Zone ECUs).
-//
-// Both ends run on one machine, so the monotonic clock is shared and one-way
-// latencies need no clock synchronisation.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -90,7 +69,6 @@ bool LoadConfig(const std::string& path, transport_uprotocol::NodeConfig& cfg) {
   return true;
 }
 
-// ----------------------------------------------------------------- server
 int RunServer(int argc, char** argv) {
   transport_uprotocol::NodeConfig cfg;
   if (!LoadConfig(Arg(argc, argv, "--config", ""), cfg)) return 2;
@@ -113,7 +91,7 @@ int RunServer(int argc, char** argv) {
     resp.value = SignalValue::Double(42.5);
     resp.sequence = req.correlation_id;
     resp.timestamp_ms = tp::NowMs();
-    resp.reason = req.reason;  // echo the padding: request and response are the same size
+    resp.reason = req.reason;
     if (req.method == tp::Method::SetTarget && req.signal_path == "bench.pub") {
       long count = 0, pad = 0, rate = 0;
       std::sscanf(req.value.s.c_str(), "%ld,%ld,%ld", &count, &pad, &rate);
@@ -139,7 +117,7 @@ int RunServer(int argc, char** argv) {
             while (NowNs() < due) std::this_thread::sleep_for(std::chrono::microseconds(50));
           }
           m.sequence = static_cast<uint64_t>(k + 1);
-          m.timestamp_ms = NowNs();  // int64 field carries the send time in ns
+          m.timestamp_ms = NowNs();
           transport.Send(m);
         }
         publishing.store(false);
@@ -154,7 +132,6 @@ int RunServer(int argc, char** argv) {
   for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
 }
 
-// ----------------------------------------------------------------- client
 struct Client {
   transport_uprotocol::NodeTransport* transport = nullptr;
   std::string me, sink;
@@ -162,7 +139,6 @@ struct Client {
   std::condition_variable cv;
   uint64_t want = 0;
   bool got = false;
-  // pub/sub collection
   std::vector<int64_t> lat;
   std::atomic<long> received{0};
   std::atomic<long> out_of_order{0};
@@ -251,7 +227,6 @@ int RunClient(int argc, char** argv) {
     return 1;
   }
   const double link_up_ms = (NowNs() - t0) / 1e6;
-  // End-to-end readiness: first successful RPC (every hop handshaken).
   bool ready = false;
   for (int k = 0; k < 100 && !ready; ++k) ready = c.Rpc(tp::Method::GetCurrent, "bench.ping", nullptr, "", 200);
   if (!ready) {
@@ -261,7 +236,6 @@ int RunClient(int argc, char** argv) {
   std::printf("{\"test\":\"startup\",%s,\"link_up_ms\":%.1f,\"first_rpc_ms\":%.1f}\n", head,
               link_up_ms, (NowNs() - t0) / 1e6);
 
-  // --- RPC round trip, sequential, one outstanding request at a time ---
   for (long pad : pads) {
     if (rpc_n <= 0) break;
     const std::string padding(static_cast<size_t>(pad), 'x');
@@ -279,7 +253,7 @@ int RunClient(int argc, char** argv) {
     for (int k = 0; k < std::max(200, rpc_n / 10) && warm_fail < 3; ++k)
       if (!c.Rpc(tp::Method::GetCurrent, "Vehicle.Chassis.SteeringWheel.Angle", nullptr, padding, 1000))
         ++warm_fail;
-    if (warm_fail >= 3) {  // this size does not get through at all: report, do not wait it out
+    if (warm_fail >= 3) {
       std::printf("{\"test\":\"rpc\",%s,\"pad\":%ld,\"request_bytes\":%zu,\"failed\":%d,\"n\":0}\n",
                   head, pad, enc.size(), rpc_n);
       std::fflush(stdout);
@@ -316,7 +290,6 @@ int RunClient(int argc, char** argv) {
     std::snprintf(spec, sizeof(spec), "%ld,%ld,%ld", count, pad, rate);
     SignalValue v = SignalValue::Text(spec);
     if (!c.Rpc(tp::Method::SetTarget, "bench.pub", &v, "")) return;
-    // Wait until everything arrived, or nothing new for 1.5 s.
     long seen = -1;
     int idle = 0;
     while (c.received.load() < count && idle < 15) {
@@ -325,7 +298,7 @@ int RunClient(int argc, char** argv) {
       idle = now == seen ? idle + 1 : 0;
       seen = now;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));  // let the publisher finish
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const long got = c.received.load();
     const double span = (c.last_ns.load() - c.first_ns.load()) / 1e9;
     tp::WireMessage probe;
@@ -354,7 +327,6 @@ int RunClient(int argc, char** argv) {
   return 0;
 }
 
-// ------------------------------------------------- real stack, Signal API
 int RunSignal(int argc, char** argv) {
   transport_uprotocol::NodeConfig cfg;
   if (!LoadConfig(Arg(argc, argv, "--config", "configs/hpc-app.conf"), cfg)) return 2;
@@ -394,7 +366,7 @@ int RunSignal(int argc, char** argv) {
         signal_api::SignalUpdate u;
         ok = client.GetCurrent(cs.path, u);
       }
-      if (k < 0) continue;  // warm-up
+      if (k < 0) continue;
       if (ok) ns.push_back(NowNs() - a);
       else ++failed;
     }
@@ -410,7 +382,7 @@ int RunSignal(int argc, char** argv) {
   return 0;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   if (argc >= 2 && !std::strcmp(argv[1], "server")) return RunServer(argc, argv);

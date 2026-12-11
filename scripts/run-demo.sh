@@ -1,16 +1,4 @@
 #!/bin/bash
-# Bring up the whole PoC on localhost: plant + routers + zone ECUs, then run
-# the hpc-app scenario. With --check, assertions are verified and the exit
-# code reflects them (used by ctest); without it, logs are tailed at the end.
-#
-# The L1 under uP-L2 is picked with POC_L1 (default: zenoh, from the configs):
-#   POC_L1=tcp  scripts/run-demo.sh --check     # every link over plain TCP
-#   POC_L1=mqtt scripts/run-demo.sh --check     # every link over MQTT 5
-#   POC_L1=zenoh,9511=tcp,9512=mqtt,9503=tcp,9531=mqtt scripts/run-demo.sh --check
-#                                               # mixed, per link (by endpoint port)
-# When any link uses mqtt, a private mosquitto broker is started on
-# 127.0.0.1:${POC_MQTT_PORT:-18830} unless POC_MQTT_BROKER is already set.
-# scripts/run-l1-matrix.sh runs the check once per L1 and prints a table.
 set -u
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -26,7 +14,7 @@ fi
 
 LOGDIR=$(mktemp -d /tmp/poc-demo.XXXXXX)
 PIDS=""
-start() { # name, command...
+start() {
   name=$1; shift
   "$@" > "$LOGDIR/$name.log" 2>&1 &
   PIDS="$PIDS $!"
@@ -66,8 +54,6 @@ start front-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/front-ecu.conf --zon
 start chassis-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/chassis-ecu.conf --zone chassis
 start powertrain-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/powertrain-ecu.conf --zone powertrain
 start rear-ecu "$BUILD/zone-ecu/zone-ecu" --config configs/rear-ecu.conf --zone rear
-# Links (zenoh peer sessions + HELLO handshake) take a few seconds to settle;
-# nodes may start in any order and keep retrying meanwhile.
 sleep 7
 
 echo "--- hpc-app scenario ---"
@@ -76,7 +62,6 @@ SCENARIO_RC=${PIPESTATUS:-$?}
 if [ "$MODE" = "check" ]; then
   grep -q "ALL PASS" "$LOGDIR/hpc-app.log" || { echo "CHECK FAILED: scenario did not pass"; exit 1; }
   echo "--- plant-down check ---"
-  # Kill the plant: chassis signals must become Unavailable, not stale.
   for p in $PIDS; do :; done
   pkill -f "vehicle-plant --port 9600" 2>/dev/null
   sleep 2

@@ -28,17 +28,17 @@ namespace transport_uprotocol {
 
 struct LinkConfig {
   std::string name;
-  std::string connect;  // endpoint to connect to ("" if listening)
-  std::string listen;   // endpoint to listen on ("" if connecting)
+  std::string connect;
+  std::string listen;
   std::string l1;       // resolved L1 name for this link (see precedence above)
 };
 
 struct NodeConfig {
   std::string node_name;
   std::string codec = "protobuf";
-  std::string l1 = "zenoh";  // node default
+  std::string l1 = "zenoh";
   std::vector<LinkConfig> links;
-  std::map<std::string, std::string> routes;  // authority -> link name
+  std::map<std::string, std::string> routes;
 
   const LinkConfig* FindLink(const std::string& name) const {
     for (auto& l : links)
@@ -56,4 +56,4 @@ struct NodeConfig {
 
 bool LoadNodeConfig(const std::string& path, NodeConfig& out, std::string& error);
 
-}  // namespace transport_uprotocol
+}

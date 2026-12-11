@@ -1,8 +1,3 @@
-// In-process loopback transport for unit tests: nodes register with a Hub
-// and messages are delivered directly to the sink node's handler.
-// Publish messages (empty sink) are delivered to every other node; the
-// SignalClient filters by its own subscription table, mirroring what the
-// routed network achieves with per-router subscription tables.
 #pragma once
 
 #include <map>
@@ -53,7 +48,7 @@ class LoopbackTransport : public ITransport {
     return true;
   }
   void SetHandler(Handler h) override { hub_->Register(node_, h); }
-  bool WaitReady(int /*timeout_ms*/) override { return true; }
+  bool WaitReady(int ) override { return true; }
   const std::string& NodeName() const override { return node_; }
 
  private:
@@ -61,4 +56,4 @@ class LoopbackTransport : public ITransport {
   std::string node_;
 };
 
-}  // namespace transport_port
+}

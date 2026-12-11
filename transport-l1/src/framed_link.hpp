@@ -1,10 +1,3 @@
-// Shared link behaviour for every L1: a 1-byte frame kind in front of each
-// message plus a tiny HELLO / HELLO_ACK / BYE handshake, so that
-//  - nodes can start in any order (HELLO is repeated until answered),
-//  - messages sent before the neighbour is up are queued briefly,
-//  - a neighbour that went away is noticed (BYE, or the L1 reporting it).
-// A concrete L1 only supplies the byte pipe: PipeOpen / PipeClose /
-// PipeSend, and calls OnPipeFrame / OnPipeDown from its receive side.
 #pragma once
 
 #include <atomic>
@@ -30,17 +23,13 @@ class FramedLink : public transport_port::ILink {
   void SetRawHandler(RawHandler h) final { handler_ = h; }
 
  protected:
-  // --- supplied by the concrete L1 ---
   virtual bool PipeOpen() = 0;
   virtual void PipeClose() = 0;
-  // Send one frame as one unit. Must be thread-safe. False if not sent.
   virtual bool PipeSend(const uint8_t* frame, size_t len) = 0;
 
-  // --- called by the concrete L1 ---
-  void OnPipeFrame(const uint8_t* frame, size_t len);  // one received frame
-  void OnPipeDown();                                   // the neighbour is gone
+  void OnPipeFrame(const uint8_t* frame, size_t len);
+  void OnPipeDown();
   bool Stopping() const { return stop_.load(); }
-  // The frame a dying process should leave behind (MQTT uses it as its Will).
   static std::vector<uint8_t> ByeFrame();
 
   const transport_port::LinkEndpoint ep_;
@@ -60,7 +49,6 @@ class FramedLink : public transport_port::ILink {
   std::vector<std::vector<uint8_t>> pending_;
 };
 
-// "tcp/127.0.0.1:9501" -> host "127.0.0.1", port 9501. False if malformed.
 bool ParseEndpoint(const std::string& endpoint, std::string& host, int& port);
 
-}  // namespace transport_l1
+}

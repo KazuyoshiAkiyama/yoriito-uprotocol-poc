@@ -2,10 +2,6 @@
 // operations below; applications never see transports, URIs or codecs.
 //
 //   GetCurrent / GetTarget / SetTarget / SubscribeCurrent / Unsubscribe
-//
-// Implementation: uProtocol-style RPC (request/response) for the first
-// three, publish/subscribe for Current notifications, over whatever
-// transport_port::ITransport the application was given.
 #pragma once
 
 #include <atomic>
@@ -29,7 +25,6 @@ class SignalClient {
 
   bool WaitReady(int timeout_ms) { return transport_->WaitReady(timeout_ms); }
 
-  // --- the five contract operations ---
   bool GetCurrent(const std::string& path, SignalUpdate& out, int timeout_ms = 3000);
   bool GetTarget(const std::string& path, SignalUpdate& out, int timeout_ms = 3000);
   SetTargetResult SetTarget(const std::string& path, const SignalValue& value, int timeout_ms = 3000);
@@ -39,8 +34,6 @@ class SignalClient {
   uint64_t SubscribeCurrent(const std::string& path, UpdateCallback cb, int timeout_ms = 3000);
   void Unsubscribe(uint64_t handle);
 
-  // Catalog access (metadata; in the design this is the Catalog/Inspect side,
-  // separate from the data-plane operations above).
   static const SignalDef* Find(const std::string& path) { return FindSignal(path); }
 
  private:
@@ -60,8 +53,8 @@ class SignalClient {
     std::string path;
     UpdateCallback cb;
   };
-  std::map<uint64_t, Sub> subs_;            // handle -> subscription
-  std::map<std::string, uint64_t> by_path_; // path -> handle
+  std::map<uint64_t, Sub> subs_;
+  std::map<std::string, uint64_t> by_path_;
 };
 
-}  // namespace signal_api
+}

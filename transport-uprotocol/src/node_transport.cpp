@@ -12,8 +12,6 @@ namespace transport_uprotocol {
 namespace tp = transport_port;
 
 namespace {
-// Create and open every link of a node. The L1 is chosen by name per link;
-// this is the only place uP-L2 touches the L1 factory.
 template <typename OnData>
 bool OpenLinks(const NodeConfig& cfg, std::map<std::string, std::unique_ptr<tp::ILink>>& links,
                OnData on_data) {
@@ -44,7 +42,7 @@ bool OpenLinks(const NodeConfig& cfg, std::map<std::string, std::unique_ptr<tp::
   }
   return true;
 }
-}  // namespace
+}
 
 NodeTransport::NodeTransport(const NodeConfig& cfg) : cfg_(cfg) {
   codec_ = signal_codec::MakeCodec(cfg_.codec);
@@ -96,7 +94,6 @@ void NodeTransport::OnLinkData(const std::string& link_name, const uint8_t* data
   if (handler_) handler_(msg);
 }
 
-// ---------------- Router ----------------
 
 Router::Router(const NodeConfig& cfg) : cfg_(cfg) {
   codec_ = signal_codec::MakeCodec(cfg_.codec);
@@ -131,7 +128,6 @@ void Router::OnLinkData(const std::string& link_name, const uint8_t* data, size_
                  cfg_.node_name.c_str(), (int)msg.type, (int)msg.method, msg.signal_path.c_str(),
                  msg.sink.c_str(), (unsigned long long)msg.correlation_id, link_name.c_str());
 
-  // Learn / forget publish interest from transiting subscription RPCs.
   if (msg.type == tp::MsgType::RpcRequest && msg.method == tp::Method::SubscribeCurrent) {
     std::lock_guard<std::mutex> lk(interest_mu_);
     interest_[msg.signal_path][link_name] = true;
@@ -154,10 +150,9 @@ void Router::OnLinkData(const std::string& link_name, const uint8_t* data, size_
     return;
   }
 
-  // RPC request/response: static route by sink authority.
   if (msg.sink.empty() || msg.sink == cfg_.node_name) return;
   std::string next = cfg_.RouteFor(msg.sink);
   if (!next.empty() && next != link_name) Forward(next, msg);
 }
 
-}  // namespace transport_uprotocol
+}

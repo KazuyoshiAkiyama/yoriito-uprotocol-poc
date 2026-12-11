@@ -13,14 +13,12 @@ static std::string Trim(const std::string& s) {
   return s.substr(a, b - a + 1);
 }
 
-// Endpoint port as text ("tcp/127.0.0.1:9501" -> "9501"); "" if absent.
 static std::string EndpointPort(const LinkConfig& lc) {
   const std::string& ep = lc.listen.empty() ? lc.connect : lc.listen;
   const size_t colon = ep.rfind(':');
   return colon == std::string::npos ? std::string() : ep.substr(colon + 1);
 }
 
-// Apply the precedence documented in config.hpp to every link.
 static void ResolveL1(NodeConfig& out) {
   std::string env_default;
   std::map<std::string, std::string> env_by_port;
@@ -98,4 +96,4 @@ bool LoadNodeConfig(const std::string& path, NodeConfig& out, std::string& error
   return true;
 }
 
-}  // namespace transport_uprotocol
+}

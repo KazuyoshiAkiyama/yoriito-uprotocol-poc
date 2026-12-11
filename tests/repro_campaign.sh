@@ -1,11 +1,4 @@
 #!/bin/bash
-# Bounded repro campaign for the two intermittent weaknesses. The trial counts
-# and conditions below are fixed; the script runs them once and stops. It is
-# not part of ctest (stress takes about 13 minutes, shutdown about 5); its
-# outcome is recorded in tests/repro-results.json and tests/REPRO.md.
-#
-#   tests/repro_campaign.sh stress   [outdir]    18 trials, weakness 2
-#   tests/repro_campaign.sh shutdown [outdir]    21 trials, weakness 3
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 WHAT=${1:?stress or shutdown}
@@ -21,8 +14,6 @@ note() { echo "$*" | tee -a "$SUMMARY"; }
 campaign_stress() {
   . "$HERE/stack.sh"
   trap 'stack_stop 10' EXIT
-  # trial <label> <command...>: one load run; a failure is a non-zero exit of
-  # rpc-stress, i.e. at least one unanswered (or wrongly answered) RPC.
   trial() {
     local label=$1; shift
     trials=$((trials + 1))
@@ -31,8 +22,6 @@ campaign_stress() {
     else
       failures=$((failures + 1))
       note "trial $trials [$label] FAILED: $(grep -E '^stress:|^route|^precondition' "$OUT/stress-$trials.log" | tr '\n' ' ')"
-      # A route that lost a link stays dead, so the next trial gets a fresh
-      # stack; otherwise one event would be counted once per remaining trial.
       mkdir -p "$OUT/stress-$trials-stack" && cp "$STACK_LOGDIR"/*.log "$OUT/stress-$trials-stack/"
       stack_stop 10 || note "note: slow shutdown after failed trial $trials:$STACK_SLOW"
       sleep 2
@@ -97,8 +86,6 @@ campaign_shutdown() {
       fi
     done
   done
-  # The path on which the hang was once seen: run-demo.sh --check and its own
-  # cleanup (kill + wait). A hang shows as the 120 s timeout (exit 124).
   for i in 1 2 3; do
     trials=$((trials + 1))
     local t=$(date +%s) rc

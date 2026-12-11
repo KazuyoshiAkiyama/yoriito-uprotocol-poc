@@ -1,5 +1,3 @@
-// Zone ECU process: one binary, parameterized by node config + zone name.
-//   zone-ecu --config configs/front-ecu.conf --zone front --plant 127.0.0.1:9600
 #include <csignal>
 #include <cstdio>
 #include <cstring>

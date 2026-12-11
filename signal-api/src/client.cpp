@@ -92,7 +92,6 @@ uint64_t SignalClient::SubscribeCurrent(const std::string& path, UpdateCallback 
     subs_[handle] = Sub{path, cb};
     by_path_[path] = handle;
   }
-  // Deliver the snapshot that came back with the subscribe response.
   if (cb) cb(ToUpdate(resp));
   return handle;
 }
@@ -133,4 +132,4 @@ void SignalClient::OnMessage(const tp::WireMessage& m) {
   }
 }
 
-}  // namespace signal_api
+}

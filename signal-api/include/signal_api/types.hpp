@@ -1,7 +1,3 @@
-// Signal API core types. Part of the application-facing contract:
-// this header (and client.hpp) is the boundary applications code against.
-// Written in a restricted C++ subset (no exceptions, no RTTI) so the same
-// core can move to an AUTOSAR CP environment later.
 #pragma once
 
 #include <cstdint>
@@ -94,4 +90,4 @@ struct SignalDef {
   const char* state_key;    // PAL device key that reports the physical state
 };
 
-}  // namespace signal_api
+}

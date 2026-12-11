@@ -1,6 +1,3 @@
-# signal-gui: Slint (C++ API) HMI. Uses ONLY the Signal API
-# (signal_api::SignalClient); links the node transport solely to construct it.
-#
 # Slint acquisition (two routes, tried in order):
 #  1. Preferred: prebuilt binary package from the Slint GitHub releases
 #     (asset Slint-cpp-<version>-Linux-x86_64.tar.gz). The tarball is a CMake

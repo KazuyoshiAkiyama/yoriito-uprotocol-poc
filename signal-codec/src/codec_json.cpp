@@ -76,7 +76,7 @@ class JsonCodec : public ICodec {
   }
 };
 
-}  // namespace
+}
 
 std::unique_ptr<ICodec> MakeJsonCodec() { return std::unique_ptr<ICodec>(new JsonCodec()); }
 
@@ -86,4 +86,4 @@ std::unique_ptr<ICodec> MakeCodec(const std::string& name) {
   return MakeProtobufCodec();
 }
 
-}  // namespace signal_codec
+}

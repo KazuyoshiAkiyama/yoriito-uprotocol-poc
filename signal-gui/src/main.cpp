@@ -1,15 +1,3 @@
-// Signal GUI: application-side HMI for the vehicle-signal PoC.
-// A representative consumer application: it uses ONLY the Signal API
-// (signal_api::SignalClient) — no transport/codec internals beyond creating
-// the node transport, exactly like hpc-app — and it has no connection to
-// the vehicle plant.
-//
-//   signal-gui [--config configs/signal-gui.conf] [--view top|side|rear|front]
-//       --view picks the initial vehicle view (switchable in the UI).
-//   signal-gui [--config <path>] --dump-state SECONDS
-//       Headless: no Slint UI. Subscribe to all catalog signals, print each
-//       update to stdout, exit after SECONDS.
-//
 // Threading: SignalClient callbacks arrive on transport threads; every UI
 // update is marshalled through slint::invoke_from_event_loop. SetTarget is
 // a blocking RPC, so it always runs on a detached worker thread and posts
@@ -27,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-#include "app.h"  // generated from ui/app.slint
+#include "app.h"
 #include "signal_api/client.hpp"
 #include "transport_uprotocol/node_transport.hpp"
 
@@ -36,7 +24,6 @@ using namespace signal_api;
 namespace {
 
 std::string ShortName(const std::string& path) {
-  // Last two dot-separated segments, e.g. "SteeringWheel.Angle".
   size_t last = path.rfind('.');
   if (last == std::string::npos) return path;
   if (last == 0) return path;
@@ -55,13 +42,12 @@ std::string FormatValue(const SignalDef* def, bool has, const SignalValue& v) {
   return s;
 }
 
-// Shared state handed to subscription callbacks and SetTarget workers.
 struct Shared {
   explicit Shared(slint::ComponentHandle<AppWindow> h) : ui(std::move(h)) {}
   slint::ComponentHandle<AppWindow> ui;
   std::shared_ptr<slint::VectorModel<SignalRow>> rows;
   std::shared_ptr<slint::VectorModel<slint::SharedString>> logs;
-  std::map<std::string, int> index_of;  // path -> row index
+  std::map<std::string, int> index_of;
   SignalClient* client = nullptr;
 
   std::mutex avail_mu;
@@ -76,7 +62,6 @@ void PushLog(const std::shared_ptr<Shared>& sh, const std::string& msg) {
   });
 }
 
-// Run SetTarget off the UI thread; post the result back to the event loop.
 void DoSet(const std::shared_ptr<Shared>& sh, const std::string& path, const SignalValue& value) {
   std::string display = ShortName(path) + " = " + value.ToString();
   PushLog(sh, "SetTarget " + display + " ...");
@@ -99,8 +84,6 @@ std::string NextInEnum(const std::string& current, const std::vector<std::string
   return values.empty() ? current : values[0];
 }
 
-// Apply one SignalUpdate to the table row and the control-panel state.
-// Runs on the event-loop thread (invoked from the subscription callback).
 void ApplyUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
   auto it = sh->index_of.find(u.path);
   if (it == sh->index_of.end()) return;
@@ -113,8 +96,6 @@ void ApplyUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
   sh->rows->set_row_data(it->second, row);
 
   auto& ui = sh->ui;
-  // Vehicle visualization follows Current (never Target): it shows what
-  // the vehicle is actually doing right now.
   if (u.has_value) {
     const std::string& cp = u.path;
     if (cp == "Vehicle.Speed") {
@@ -137,7 +118,6 @@ void ApplyUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
       ui->set_viz_ext_temp(static_cast<float>(u.value.AsNumber()));
     }
   }
-  // Control-panel state follows the accepted Target when present, else Current.
   const SignalValue& shown = u.has_target ? u.target : u.value;
   bool has_shown = u.has_target || u.has_value;
   if (!has_shown) return;
@@ -172,7 +152,6 @@ void ApplyUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
 }
 
 void OnUpdate(const std::shared_ptr<Shared>& sh, const SignalUpdate& u) {
-  // Notable-event logging: availability transitions (e.g. an owner stopped).
   {
     std::lock_guard<std::mutex> lk(sh->avail_mu);
     auto it = sh->prev_availability.find(u.path);
@@ -212,7 +191,7 @@ int RunDumpState(SignalClient& client, int seconds, const std::atomic<bool>& qui
   return 0;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   std::string config_path = "configs/signal-gui.conf";
@@ -280,7 +259,6 @@ int main(int argc, char** argv) {
 
   if (dump_seconds >= 0) return RunDumpState(client, dump_seconds, g_quit);
 
-  // ---- GUI mode ----
   auto sh = std::make_shared<Shared>(AppWindow::create());
   sh->client = &client;
   sh->rows = std::make_shared<slint::VectorModel<SignalRow>>();

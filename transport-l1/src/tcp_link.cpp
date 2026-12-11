@@ -1,9 +1,3 @@
-// L1 "tcp": one plain TCP connection per link, no middleware at all.
-// Frames are length-prefixed (u32 big-endian + bytes). The "listen" end
-// accepts one neighbour at a time (a new connection replaces the old one,
-// e.g. an application that was restarted); the "connect" end keeps
-// reconnecting. TCP_NODELAY is set: uP-L2 messages are small and latency
-// matters more than segment coalescing.
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -45,7 +39,7 @@ class TcpLink : public FramedLink {
   std::string host_;
   int port_ = 0;
   int listen_fd_ = -1;
-  std::mutex fd_mu_;   // guards fd_ (and serializes writers)
+  std::mutex fd_mu_;
   int fd_ = -1;
   std::thread io_thread_;
 };
@@ -62,7 +56,6 @@ bool TcpLink::PipeOpen() {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port_));
     if (::inet_pton(AF_INET, host_.c_str(), &addr.sin_addr) != 1) addr.sin_addr.s_addr = INADDR_ANY;
-    // The port may still be held by a predecessor that is shutting down.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
       if (Stopping() || std::chrono::steady_clock::now() > deadline) {
@@ -85,7 +78,7 @@ bool TcpLink::PipeOpen() {
 void TcpLink::PipeClose() {
   {
     std::lock_guard<std::mutex> lk(fd_mu_);
-    if (fd_ >= 0) ::shutdown(fd_, SHUT_RDWR);  // unblocks the reader
+    if (fd_ >= 0) ::shutdown(fd_, SHUT_RDWR);
   }
   if (io_thread_.joinable()) io_thread_.join();
   if (listen_fd_ >= 0) {
@@ -177,7 +170,6 @@ bool TcpLink::PipeSend(const uint8_t* frame, size_t len) {
     const ssize_t n = ::sendmsg(fd_, &msg, MSG_NOSIGNAL);
     if (n <= 0) return false;
     sent += static_cast<size_t>(n);
-    // Advance the iovec past what was written (partial writes are rare).
     size_t adv = static_cast<size_t>(n);
     while (adv > 0 && msg.msg_iovlen > 0) {
       if (adv >= msg.msg_iov[0].iov_len) {
@@ -193,10 +185,10 @@ bool TcpLink::PipeSend(const uint8_t* frame, size_t len) {
   }
   return true;
 }
-}  // namespace
+}
 
 std::unique_ptr<transport_port::ILink> MakeTcpLink(const transport_port::LinkEndpoint& ep) {
   return std::unique_ptr<transport_port::ILink>(new TcpLink(ep));
 }
 
-}  // namespace transport_l1
+}

@@ -1,5 +1,3 @@
-// Codec comparison bench: encodes/decodes representative wire messages with
-// every codec and prints size + encode/decode throughput.
 #include <chrono>
 #include <cstdio>
 #include <vector>

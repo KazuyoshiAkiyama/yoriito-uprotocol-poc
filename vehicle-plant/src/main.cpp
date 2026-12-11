@@ -1,17 +1,3 @@
-// vehicle-plant: the physical plant for the distributed vehicle-signal PoC.
-//
-// It stands in for the real sensors/actuators wired beyond the zone ECUs.
-// Zone ECUs connect over a device channel (TCP, length-prefixed protobuf
-// `poc::plant::Frame`, see pal/proto/plant.proto): their PAL sends actuator
-// drive values, the plant integrates simple vehicle physics at ~50 Hz and
-// streams measured physical state back for ALL five zones on every
-// connection at ~20 Hz per zone (the ECU-side PAL filters by zone), so no
-// handshake is needed. A raylib window renders a 3D car driven by the same
-// physical state; `--dump-state` runs headless instead.
-//
-// Note: engine.running is modelled as constantly true (the plant has no
-// ignition/start-stop concept in this PoC); rpm is derived from speed and
-// throttle while the engine "runs".
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -37,40 +23,35 @@
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// Physical state (single struct guarded by one mutex; readers take a copy).
-// ---------------------------------------------------------------------------
 
 struct State {
-  // Drive values (last value received per device key).
   double hvac_setpoint = 22.0;
   int64_t hvac_fan = 0;
-  std::string headlight = "Off";  // Off / LowBeam / HighBeam
+  std::string headlight = "Off";
   bool indicator_left = false;
   bool indicator_right = false;
-  std::string wiper = "Off";  // Off / Intermittent / Low / High
+  std::string wiper = "Off";
   bool door_open_drive = false;
-  double steering_target = 0.0;  // deg
+  double steering_target = 0.0;
   bool epb_drive = true;
-  std::string gear_request = "P";  // P / R / N / D
-  double throttle_drive = 0.0;     // %
+  std::string gear_request = "P";
+  double throttle_drive = 0.0;
   bool taillight = false;
   bool trunk_open_drive = false;
 
-  // Integrated physical state.
-  double elapsed = 0.0;         // s since start
-  double steering = 0.0;        // deg, actual
-  std::string gear = "P";       // engaged gear
-  std::string gear_pending;     // "" when no change is pending
+  double elapsed = 0.0;
+  double steering = 0.0;
+  std::string gear = "P";
+  std::string gear_pending;
   double gear_pending_time = 0.0;
-  double v = 0.0;               // m/s, signed (forward positive)
-  double brake_pedal = 0.0;     // %
+  double v = 0.0;
+  double brake_pedal = 0.0;
   double cabin_temperature = 21.0;
   double odometer_km = 0.0;
-  double fuel_level = 65.0;     // %
-  double door_fraction = 0.0;   // 0 closed .. 1 open (kept for rendering)
+  double fuel_level = 65.0;
+  double door_fraction = 0.0;
   double trunk_fraction = 0.0;
-  double wheel_angle = 0.0;     // rad, accumulated wheel spin (rendering)
+  double wheel_angle = 0.0;
 
   double SpeedKmh() const { return v * 3.6; }
   double ExteriorTemperature() const { return 18.0 + 2.0 * std::sin(elapsed / 600.0); }
@@ -83,7 +64,6 @@ struct State {
 double Clamp(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }
 double Sign(double x) { return x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0); }
 
-// Move `cur` toward `target` by at most `max_step` (>= 0).
 double MoveToward(double cur, double target, double max_step) {
   if (cur < target) return std::min(cur + max_step, target);
   if (cur > target) return std::max(cur - max_step, target);
@@ -125,8 +105,6 @@ class Plant {
       } else if (key == "trunk.open") {
         st_.trunk_open_drive = val.b();
       }
-      // Unknown keys are ignored: the catalog is fixed, anything else is a
-      // wiring bug on the ECU side, not something the plant can act on.
     }
   }
 
@@ -135,13 +113,8 @@ class Plant {
     State& s = st_;
     s.elapsed += dt;
 
-    // Steering actuator: slew toward the drive value at max 90 deg/s.
     s.steering = MoveToward(s.steering, s.steering_target, 90.0 * dt);
 
-    // Gear engagement: a differing request becomes pending and engages after
-    // 0.6 s, only if nearly stopped, or the target is N, or it is the gear
-    // already engaged. Otherwise the current gear is kept (the request stays
-    // pending while it is held, so it engages once the vehicle stops).
     if (s.gear_request != s.gear) {
       if (s.gear_pending != s.gear_request) {
         s.gear_pending = s.gear_request;
@@ -160,7 +133,6 @@ class Plant {
       s.gear_pending_time = 0.0;
     }
 
-    // Longitudinal dynamics.
     const bool epb = s.epb_drive;
     const double throttle = s.throttle_drive;
     const bool epb_forcing = epb && s.v != 0.0;
@@ -168,30 +140,24 @@ class Plant {
         !epb && throttle == 0.0 && (s.gear == "D" || s.gear == "R") && s.v != 0.0;
     double a = 0.0;
     if (epb) {
-      // EPB engaged: strong deceleration to 0 and no drive force.
       a = -Sign(s.v) * 6.0;
     } else {
       if (s.gear == "D") a += throttle / 100.0 * 4.5;
       if (s.gear == "R") a -= throttle / 100.0 * 2.0;
-      // Drag: quadratic air drag + rolling resistance.
       a -= 0.02 * s.v * std::fabs(s.v) + 0.3 * Sign(s.v);
-      // No throttle in D/R means the brakes slow the car toward 0.
       if (braking) a -= Sign(s.v) * 1.5;
     }
     double v_new = s.v + a * dt;
-    // Crossing zero is only allowed under drive force in the new direction;
-    // drag/braking/EPB stop the car at 0 instead of oscillating around it.
     if (s.v != 0.0 && Sign(v_new) != Sign(s.v)) {
       const bool driven = throttle > 0.0 &&
                           ((s.gear == "D" && v_new > 0.0) || (s.gear == "R" && v_new < 0.0));
       if (!driven) v_new = 0.0;
     }
     if (s.v == 0.0 && epb) v_new = 0.0;
-    v_new = Clamp(v_new, -20.0 / 3.6, 120.0 / 3.6);  // caps: -20 .. 120 km/h
-    const double decel = s.v != 0.0 ? (s.v - v_new) / dt : 0.0;  // m/s^2, >= 0 when slowing
+    v_new = Clamp(v_new, -20.0 / 3.6, 120.0 / 3.6);
+    const double decel = s.v != 0.0 ? (s.v - v_new) / dt : 0.0;
     s.v = v_new;
 
-    // Brake pedal reporting.
     if (s.v == 0.0) {
       s.brake_pedal = 0.0;
     } else if (epb_forcing) {
@@ -202,17 +168,13 @@ class Plant {
       s.brake_pedal = Clamp(decel * 10.0, 0.0, 40.0);
     }
 
-    // Bookkeeping.
     s.odometer_km += std::fabs(s.v) * dt / 1000.0;
-    s.wheel_angle += s.v / 0.35 * dt;  // wheel radius 0.35 m
+    s.wheel_angle += s.v / 0.35 * dt;
     s.fuel_level = Clamp(s.fuel_level - (0.0002 + throttle / 100.0 * 0.004) * dt, 0.0, 100.0);
 
-    // Cabin temperature: first-order approach to the setpoint; the fan
-    // moving air shortens the time constant.
     const double tau = s.hvac_fan > 0 ? 20.0 : 60.0;
     s.cabin_temperature += (s.hvac_setpoint - s.cabin_temperature) * (dt / tau);
 
-    // Door / trunk lids move at 1.0 fraction/s toward the drive bool.
     s.door_fraction = MoveToward(s.door_fraction, s.door_open_drive ? 1.0 : 0.0, dt);
     s.trunk_fraction = MoveToward(s.trunk_fraction, s.trunk_open_drive ? 1.0 : 0.0, dt);
   }
@@ -227,10 +189,6 @@ class Plant {
   State st_;
 };
 
-// ---------------------------------------------------------------------------
-// Device channel: protobuf framing helpers + per-zone state frames.
-// Scalar types mirror signal_api::ValueType: 0=Bool, 1=Int, 2=Double, 3=Text.
-// ---------------------------------------------------------------------------
 
 poc::plant::Scalar MkBool(bool v) {
   poc::plant::Scalar s;
@@ -295,7 +253,7 @@ poc::plant::Frame BuildStateFrame(const std::string& zone, const State& s) {
     AddEntry(st, "gear.engaged", MkText(s.gear));
     AddEntry(st, "throttle.request", MkDouble(s.throttle_drive));
     AddEntry(st, "engine.rpm", MkDouble(s.EngineRpm()));
-    AddEntry(st, "engine.running", MkBool(true));  // constant, see header note
+    AddEntry(st, "engine.running", MkBool(true));
   } else if (zone == "rear") {
     AddEntry(st, "fuel.level", MkDouble(s.fuel_level));
     AddEntry(st, "lamp.taillight", MkBool(s.taillight));
@@ -328,8 +286,6 @@ bool SendFrame(int fd, const poc::plant::Frame& frame) {
   return true;
 }
 
-// One connected ECU: a reader applying Drive frames, plus a sender cycling
-// state frames for all five zones (~20 Hz per zone: 5 zones x 10 ms).
 void HandleClient(int fd, Plant& plant) {
   auto alive = std::make_shared<std::atomic<bool>>(true);
   std::thread sender([fd, &plant, alive] {
@@ -391,7 +347,7 @@ void ServerLoop(int port, Plant& plant) {
 void PhysicsLoop(Plant& plant) {
   auto last = std::chrono::steady_clock::now();
   while (g_running.load()) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));  // ~50 Hz
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
     auto now = std::chrono::steady_clock::now();
     double dt = std::chrono::duration<double>(now - last).count();
     last = now;
@@ -399,28 +355,11 @@ void PhysicsLoop(Plant& plant) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3D rendering (raylib). The car stays near the origin; the road scrolls.
-// Car frame: front toward -Z, left side at -X. Units are meters.
-// ---------------------------------------------------------------------------
 
-// GLB car models, generated with Forma from assets/body.forma and
-// assets/wheel.forma (see docs/design.md). Loaded once after InitWindow;
-// when they cannot be found or loaded, rendering falls back to the
-// primitive car below so the plant still works anywhere.
-//
-// GLB frame (measured from the exported files): front toward +X, up +Y,
-// right side at +Z, ground plane at y = 0, units meters. A +90 deg yaw
-// maps it onto the plant frame (front -Z, left -X). The wheel GLB is
-// centred on its rotation centre with its axle along GLB +Z, so the same
-// +90 deg yaw (applied after the spin) puts the axle along plant X.
 Model g_body_model{};
 Model g_wheel_model{};
 bool g_models_loaded = false;
 
-// Camera. By default it orbits slowly; --camera-azimuth pins it (degrees,
-// 0 = straight behind the car, 90 = right side, 180 = straight ahead,
-// 270 = left side), which is what the documentation screenshots use.
 bool g_camera_fixed = false;
 double g_camera_azimuth_deg = 0.0;
 double g_camera_distance = 9.0;
@@ -475,7 +414,7 @@ std::string FindAsset(const char* name) {
     exe[n] = '\0';
     std::string dir(exe);
     dir = dir.substr(0, dir.find_last_of('/'));
-    candidates.push_back(dir + "/../../assets/" + name);  // <root>/build*/vehicle-plant/
+    candidates.push_back(dir + "/../../assets/" + name);
     candidates.push_back(dir + "/../assets/" + name);
     candidates.push_back(dir + "/assets/" + name);
   }
@@ -524,7 +463,7 @@ void DrawWheelModel(const State& s, float x, float z, bool front) {
   if (front) rlRotatef(static_cast<float>(s.steering), 0.0f, 1.0f, 0.0f);
   rlRotatef(static_cast<float>(s.wheel_angle * 180.0 / 3.141592653589793), 1.0f, 0.0f,
             0.0f);
-  rlRotatef(90.0f, 0.0f, 1.0f, 0.0f);  // GLB axle (Z) -> plant axle (X)
+  rlRotatef(90.0f, 0.0f, 1.0f, 0.0f);
   DrawModel(g_wheel_model, {0, 0, 0}, 1.0f, WHITE);
   rlPopMatrix();
 }
@@ -534,11 +473,10 @@ void DrawWheel(const State& s, float x, float z, bool front) {
   rlTranslatef(x, 0.35f, z);
   if (front) rlRotatef(static_cast<float>(s.steering), 0.0f, 1.0f, 0.0f);
   rlRotatef(static_cast<float>(s.wheel_angle * 180.0 / 3.141592653589793), 1.0f, 0.0f, 0.0f);
-  rlRotatef(90.0f, 0.0f, 0.0f, 1.0f);  // cylinder axis Y -> X (axle direction)
+  rlRotatef(90.0f, 0.0f, 0.0f, 1.0f);
   DrawCylinder({0, 0, 0}, 0.35f, 0.35f, 0.25f, 20, DARKGRAY);
   DrawCylinder({0, 0, 0}, 0.18f, 0.18f, 0.27f, 12, GRAY);
   rlPopMatrix();
-  // Spoke box, drawn in the same yaw/spin frame, makes rotation visible.
   rlPushMatrix();
   rlTranslatef(x, 0.35f, z);
   if (front) rlRotatef(static_cast<float>(s.steering), 0.0f, 1.0f, 0.0f);
@@ -550,7 +488,6 @@ void DrawWheel(const State& s, float x, float z, bool front) {
 void Render(const State& s) {
   const double t = s.elapsed;
   Camera3D camera{};
-  // Slow orbit starting at the front-right 3/4, or a pinned azimuth.
   const double orbit = g_camera_fixed ? g_camera_azimuth_deg * 3.141592653589793 / 180.0
                                       : t * 0.08 + 2.4;
   camera.position = {static_cast<float>(std::sin(orbit) * g_camera_distance),
@@ -565,11 +502,8 @@ void Render(const State& s) {
   ClearBackground({38, 42, 52, 255});
   BeginMode3D(camera);
 
-  // Ground and road (road along Z, car faces -Z).
   DrawPlane({0, -0.01f, 0}, {120, 120}, {52, 58, 50, 255});
   DrawCube({0, 0.0f, 0}, 7.0f, 0.02f, 160.0f, {45, 45, 48, 255});
-  // Dashed center line scrolling toward the car proportional to speed:
-  // dashes move +Z as the travelled distance grows (car faces -Z).
   const double dash_offset = std::fmod(s.odometer_km * 1000.0, 6.0);
   for (int i = -14; i <= 14; ++i) {
     float z = static_cast<float>(i * 6.0 + dash_offset);
@@ -580,35 +514,27 @@ void Render(const State& s) {
   const Color kGlass = {120, 190, 235, 190};
 
   if (g_models_loaded) {
-    // GLB body: +90 deg yaw maps GLB front (+X) onto plant front (-Z).
     rlPushMatrix();
     rlRotatef(90.0f, 0.0f, 1.0f, 0.0f);
     DrawModel(g_body_model, {0, 0, 0}, 1.0f, WHITE);
     rlPopMatrix();
 
-    // Wheels: front pair yaws with the actual steering angle; all spin.
-    // Track: the GLB body is 1.8 m wide and the wheel 0.25 m, so wheel
-    // centres at +-0.78 m put the tyre's outer face flush with the body
-    // side (the primitive car's +-0.85 m would stick out of the arches).
     DrawWheelModel(s, -0.78f, -1.35f, true);
     DrawWheelModel(s, 0.78f, -1.35f, true);
     DrawWheelModel(s, -0.78f, 1.35f, false);
     DrawWheelModel(s, 0.78f, 1.35f, false);
   } else {
-    // Body + cabin.
     DrawCube({0, 0.62f, 0}, 1.8f, 0.55f, 4.4f, kBody);
-    DrawCube({0, 0.42f, -1.55f}, 1.7f, 0.25f, 1.2f, kBody);  // hood slope hint
-    DrawCube({0, 1.12f, 0.25f}, 1.6f, 0.5f, 2.0f, kGlass);   // cabin
-    DrawCube({0, 1.40f, 0.25f}, 1.65f, 0.07f, 2.05f, kBody);  // roof
+    DrawCube({0, 0.42f, -1.55f}, 1.7f, 0.25f, 1.2f, kBody);
+    DrawCube({0, 1.12f, 0.25f}, 1.6f, 0.5f, 2.0f, kGlass);
+    DrawCube({0, 1.40f, 0.25f}, 1.65f, 0.07f, 2.05f, kBody);
 
-    // Wheels: front pair yaws with the actual steering angle; all spin.
     DrawWheel(s, -0.85f, -1.35f, true);
     DrawWheel(s, 0.85f, -1.35f, true);
     DrawWheel(s, -0.85f, 1.35f, false);
     DrawWheel(s, 0.85f, 1.35f, false);
   }
 
-  // Headlights: emissive front lamp boxes; HighBeam adds light cones.
   const bool lights_on = s.headlight != "Off";
   const Color head_color =
       s.headlight == "HighBeam" ? YELLOW : (lights_on ? Color{255, 240, 180, 255} : DARKGRAY);
@@ -620,12 +546,10 @@ void Render(const State& s) {
     DrawCylinderEx({0.6f, 0.68f, -2.25f}, {0.9f, 0.35f, -9.0f}, 0.12f, 1.5f, 16, cone);
   }
 
-  // Taillights: red when on.
   const Color tail_color = s.taillight ? RED : Color{90, 25, 25, 255};
   DrawCube({-0.6f, 0.68f, 2.21f}, 0.42f, 0.16f, 0.05f, tail_color);
   DrawCube({0.6f, 0.68f, 2.21f}, 0.42f, 0.16f, 0.05f, tail_color);
 
-  // Indicators: amber boxes blinking at ~1.6 Hz while switched on.
   const bool blink_on = std::fmod(t, 1.0 / 1.6) < 0.5 / 1.6;
   const Color amber_on = {255, 170, 0, 255};
   const Color amber_off = {90, 65, 20, 255};
@@ -634,17 +558,14 @@ void Render(const State& s) {
   DrawCube({0.95f, 0.68f, -2.05f}, 0.06f, 0.14f, 0.3f,
            (s.indicator_right && blink_on) ? amber_on : amber_off);
 
-  // Front-left door: hinge at its front edge (z = -1.15), swings outward.
   rlPushMatrix();
   rlTranslatef(-0.92f, 0.85f, -1.15f);
   rlRotatef(static_cast<float>(-70.0 * s.door_fraction), 0.0f, 1.0f, 0.0f);
-  rlTranslatef(0.0f, 0.0f, 0.55f);  // door panel extends rearward from hinge
+  rlTranslatef(0.0f, 0.0f, 0.55f);
   DrawCube({0, 0, 0}, 0.06f, 0.55f, 1.1f, kBody);
   DrawCube({0, 0.18f, 0}, 0.065f, 0.2f, 0.9f, kGlass);
   rlPopMatrix();
 
-  // Trunk lid: hinge at its front edge (z = 1.25), rear edge lifts. Closed,
-  // it rests on the rear deck (deck top y = 0.90, lid 0.07 thick).
   rlPushMatrix();
   rlTranslatef(0.0f, 0.94f, 1.25f);
   rlRotatef(static_cast<float>(-55.0 * s.trunk_fraction), 1.0f, 0.0f, 0.0f);
@@ -652,14 +573,13 @@ void Render(const State& s) {
   DrawCube({0, 0, 0}, 1.5f, 0.07f, 0.9f, kBody);
   rlPopMatrix();
 
-  // Wiper: thin box on the windshield, sweeping while the mode is not Off.
   if (s.wiper != "Off") {
     const double freq = s.wiper == "High" ? 3.6 : (s.wiper == "Low" ? 2.2 : 1.1);
     const float sweep = static_cast<float>(std::sin(t * freq) * 42.0);
     rlPushMatrix();
-    rlTranslatef(0.35f, 1.02f, -0.78f);       // pivot at windshield base
-    rlRotatef(-28.0f, 1.0f, 0.0f, 0.0f);      // lie on the windshield slope
-    rlRotatef(sweep, 0.0f, 0.0f, 1.0f);       // sweep in the windshield plane
+    rlTranslatef(0.35f, 1.02f, -0.78f);
+    rlRotatef(-28.0f, 1.0f, 0.0f, 0.0f);
+    rlRotatef(sweep, 0.0f, 0.0f, 1.0f);
     rlTranslatef(0.0f, 0.32f, 0.0f);
     DrawCube({0, 0, 0}, 0.045f, 0.64f, 0.03f, BLACK);
     rlPopMatrix();
@@ -667,7 +587,6 @@ void Render(const State& s) {
 
   EndMode3D();
 
-  // HUD overlay.
   DrawText(TextFormat("%.0f km/h", s.SpeedKmh()), 24, 20, 42, RAYWHITE);
   DrawText(TextFormat("Gear: %s%s   EPB: %s", s.gear.c_str(),
                       s.gear_pending.empty() ? "" : " (changing...)",
@@ -681,7 +600,7 @@ void Render(const State& s) {
   EndDrawing();
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   int port = 9600;
@@ -700,7 +619,6 @@ int main(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--camera-height") == 0 && i + 1 < argc) {
       g_camera_height = std::atof(argv[++i]);
     } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
-      // Render a few frames, write a PNG of the window, exit (docs / CI).
       screenshot_path = argv[++i];
     } else {
       std::fprintf(stderr,
@@ -712,13 +630,10 @@ int main(int argc, char** argv) {
   }
 
   Plant plant;
-  // Detached: both loops run for the process lifetime (they block in
-  // sleep/accept, so they are never joined; the process exits directly).
   std::thread([&plant] { PhysicsLoop(plant); }).detach();
   std::thread([port, &plant] { ServerLoop(port, plant); }).detach();
 
   if (dump_seconds > 0) {
-    // Headless: server + physics only, one JSON-ish line per second.
     for (int sec = 0; sec < dump_seconds; ++sec) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
       State s = plant.Snapshot();
@@ -749,12 +664,10 @@ int main(int argc, char** argv) {
     }
   }
   if (g_models_loaded) {
-    UnloadModel(g_body_model);  // also releases the shader shared via materials
+    UnloadModel(g_body_model);
     UnloadModel(g_wheel_model);
   }
   CloseWindow();
   g_running.store(false);
-  // Physics/server threads are blocked in sleep/accept; exit directly rather
-  // than joining them.
   std::_Exit(0);
 }

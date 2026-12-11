@@ -1,7 +1,3 @@
-// PAL (Platform Abstraction Layer): the ECU-side boundary to the physical
-// plant. The plant (vehicle-plant process) owns all physics; the PAL client
-// only forwards actuator drive values to it and reports back the physical
-// state it measures. POSIX/socket details stay inside this component.
 #pragma once
 
 #include <atomic>
@@ -31,7 +27,6 @@ class IPal {
   virtual bool LinkUp() const = 0;
 };
 
-// PAL client speaking the plant device-channel protocol over TCP.
 class PlantPalClient : public IPal {
  public:
   PlantPalClient(std::string zone, std::string host, int port);
@@ -88,4 +83,4 @@ class FakePal : public IPal {
   VehicleState vehicle_;
 };
 
-}  // namespace pal
+}

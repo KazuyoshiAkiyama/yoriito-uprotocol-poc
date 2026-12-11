@@ -18,4 +18,4 @@ std::unique_ptr<transport_port::ILink> MakeLink(const std::string& l1,
 // Space-separated names of the L1s compiled into this build.
 const char* AvailableL1s();
 
-}  // namespace transport_l1
+}

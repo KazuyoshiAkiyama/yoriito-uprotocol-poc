@@ -1,17 +1,3 @@
-// Load test for the "powertrain-route RPC timeout under load" weakness.
-// A Signal API client (the hpc-app node) fires RPCs from several threads at
-// once through central-router -> powertrain-router -> powertrain-ecu, while
-// the SetTargets among them make the owner publish Current notifications
-// back along the same route (throttle request and engine speed change with
-// every accepted throttle value; the gear stays P, so the vehicle stands).
-// RPCs to the chassis and rear routes are mixed in as a comparison.
-//
-// Every RPC uses the Signal API's default timeout (3000 ms). The test fails
-// if a single RPC gets no response, on any route. Once kGiveUpAfter RPCs have
-// timed out the workers stop early: the run has failed by then, and a dead
-// route would otherwise cost 3 s per remaining RPC.
-//
-//   rpc-stress --config configs/hpc-app.conf --threads 8 --rpcs 500
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -39,9 +25,9 @@ std::atomic<int> g_timeouts{0};
 struct RouteStats {
   const char* name;
   std::mutex mu;
-  std::vector<double> latency_ms;  // answered RPCs
+  std::vector<double> latency_ms;
   int timeouts = 0;
-  int wrong = 0;  // answered, but not with the expected result
+  int wrong = 0;
 
   void Add(double ms, bool answered, bool expected) {
     std::lock_guard<std::mutex> lk(mu);
@@ -58,7 +44,7 @@ struct RouteStats {
 double MsSince(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   std::string config_path = "configs/hpc-app.conf";
@@ -86,7 +72,6 @@ int main(int argc, char** argv) {
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-  // The load must not move the vehicle: it only makes sense on a parked one.
   SignalUpdate u;
   if (!client.GetCurrent(kGear, u) || !u.has_value || u.value.s != "P") {
     std::fprintf(stderr, "precondition failed: gear is not P (or powertrain-ecu does not answer)\n");

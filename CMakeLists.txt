@@ -11,7 +11,6 @@ option(POC_BUILD_TESTS "Build tests" ON)
 option(POC_BUILD_GUI "Build signal-gui (Slint)" ON)
 option(POC_BUILD_PLANT "Build vehicle-plant (raylib)" ON)
 
-# ---- third-party sources under .deps/ (see scripts/fetch-deps.sh) ----
 if(EXISTS ${CMAKE_SOURCE_DIR}/.deps/zenoh-pico/CMakeLists.txt)
   set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(BUILD_TESTS OFF CACHE BOOL "" FORCE)

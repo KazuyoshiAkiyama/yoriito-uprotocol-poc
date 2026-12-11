@@ -1,12 +1,3 @@
-// HPC application: demo / regression scenario runner.
-// Uses ONLY the Signal API (signal_api::SignalClient) - no transport, URI
-// or codec types appear here, exactly like a real application on the HPC.
-//
-//   hpc-app --config configs/hpc-app.conf            run the scenario
-//   hpc-app --config configs/hpc-app.conf --probe <VSS path>
-//                                                    single GetCurrent (prints availability)
-//   hpc-app --config configs/hpc-app.conf --set <VSS path>=<value> [--set ...]
-//                                                    SetTarget(s), e.g. to pose the vehicle
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -43,11 +34,6 @@ static bool WaitSpeedAbove(SignalClient& client, double kmh, int timeout_ms) {
   return false;
 }
 
-// The scenario's starting point: stopped, throttle 0, EPB engaged, gear P,
-// steering centred. This is the plant's power-on state, but the scenario must
-// not take it for granted: an earlier run (or any other client) may have left
-// the vehicle in D with the EPB released. Every step goes through the Signal
-// API and is confirmed on Current, i.e. on what the plant reports back.
 static bool WaitCurrent(SignalClient& client, const char* path, int timeout_ms,
                         bool (*reached)(const SignalUpdate&)) {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -62,7 +48,6 @@ static bool WaitCurrent(SignalClient& client, const char* path, int timeout_ms,
 static bool ParkVehicle(SignalClient& client) {
   bool ok = client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(0.0)).accepted;
   ok = client.SetTarget("Vehicle.Chassis.Brake.ParkingBrake.IsEngaged", SignalValue::Bool(true)).accepted && ok;
-  // The EPB brings the vehicle to rest; P is only accepted once it stands.
   ok = WaitCurrent(client, "Vehicle.Speed", 10000,
                    [](const SignalUpdate& u) { return u.value.d == 0.0; }) && ok;
   ok = client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("P")).accepted && ok;
@@ -79,7 +64,7 @@ static bool ParkVehicle(SignalClient& client) {
 int main(int argc, char** argv) {
   std::string config_path = "configs/hpc-app.conf";
   std::string probe_path;
-  std::vector<std::string> sets;  // "<VSS path>=<value>", applied in order
+  std::vector<std::string> sets;
   for (int k = 1; k + 1 < argc; k += 2) {
     if (!std::strcmp(argv[k], "--config")) config_path = argv[k + 1];
     else if (!std::strcmp(argv[k], "--probe")) probe_path = argv[k + 1];
@@ -101,10 +86,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "transport link did not come up\n");
     return 1;
   }
-  Sleep(500);  // let providers publish initial state
+  Sleep(500);
 
   if (!sets.empty()) {
-    // One SetTarget per --set; the value is typed from the catalog definition.
     int rejected = 0;
     for (const std::string& kv : sets) {
       const size_t eq = kv.find('=');
@@ -145,7 +129,6 @@ int main(int argc, char** argv) {
   }
 
   std::printf("== hpc-app scenario ==\n");
-  // Subscribe to a few signals and show live notifications.
   auto sub_cb = [](const SignalUpdate& u) {
     std::printf("  [notify] %s = %s (%s, seq %llu)\n", u.path.c_str(),
                 u.has_value ? u.value.ToString().c_str() : "(none)",
@@ -155,7 +138,6 @@ int main(int argc, char** argv) {
   uint64_t sub_gear = client.SubscribeCurrent("Vehicle.Powertrain.Transmission.SelectedGear", sub_cb);
   Check(sub_speed != 0 && sub_gear != 0, "SubscribeCurrent speed + gear");
 
-  // 0) Establish the starting point instead of assuming a freshly started plant.
   Check(ParkVehicle(client), "vehicle parked: stopped, gear P, EPB engaged, steering centred");
 
   SignalUpdate u;
@@ -164,12 +146,10 @@ int main(int argc, char** argv) {
               AvailabilityName(u.availability));
   Check(ok && u.has_value, "GetCurrent Vehicle.Speed returns a value");
 
-  // 1) Out-of-range steering request must be rejected by the owner.
   SetTargetResult r = client.SetTarget("Vehicle.Chassis.SteeringWheel.Angle", SignalValue::Double(90.0));
   PrintResult("SetTarget", "Vehicle.Chassis.SteeringWheel.Angle=90", r);
   Check(!r.accepted && r.code == ResultCode::OutOfRange, "steering 90deg rejected OUT_OF_RANGE");
 
-  // 2) Valid steering request is accepted; Current follows (accept != arrival).
   r = client.SetTarget("Vehicle.Chassis.SteeringWheel.Angle", SignalValue::Double(20.0));
   PrintResult("SetTarget", "Vehicle.Chassis.SteeringWheel.Angle=20", r);
   Check(r.accepted, "steering 20deg accepted");
@@ -178,7 +158,6 @@ int main(int argc, char** argv) {
   std::printf("GetCurrent SteeringWheel.Angle -> %s\n", u.has_value ? u.value.ToString().c_str() : "(none)");
   Check(ok && u.has_value && u.value.d > 15.0 && u.value.d <= 20.5, "steering Current followed Target");
 
-  // 3) Throttle in P: accepted, but the plant produces no motion.
   r = client.SetTarget("Vehicle.Powertrain.Throttle.Request", SignalValue::Double(50.0));
   PrintResult("SetTarget", "Vehicle.Powertrain.Throttle.Request=50 (gear P)", r);
   Check(r.accepted, "throttle in P accepted");
@@ -186,7 +165,6 @@ int main(int argc, char** argv) {
   ok = client.GetCurrent("Vehicle.Speed", u);
   Check(ok && u.has_value && u.value.d < 0.5, "no motion while gear is P");
 
-  // 4) Select D, then throttle with EPB still engaged -> EPB_ENGAGED.
   r = client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("D"));
   PrintResult("SetTarget", "SelectedGear=D", r);
   Check(r.accepted, "gear D accepted");
@@ -195,7 +173,6 @@ int main(int argc, char** argv) {
   PrintResult("SetTarget", "Throttle=60 (EPB on)", r);
   Check(!r.accepted && r.code == ResultCode::EpbEngaged, "throttle with EPB on rejected EPB_ENGAGED");
 
-  // 5) Release EPB, throttle again -> vehicle moves.
   r = client.SetTarget("Vehicle.Chassis.Brake.ParkingBrake.IsEngaged", SignalValue::Bool(false));
   PrintResult("SetTarget", "ParkingBrake=false", r);
   Check(r.accepted, "EPB release accepted");
@@ -205,17 +182,14 @@ int main(int argc, char** argv) {
   Check(r.accepted, "throttle accepted after EPB release");
   Check(WaitSpeedAbove(client, 5.0, 6000), "vehicle speed rises above 5 km/h");
 
-  // 6) Gear change while moving -> UNSAFE_STATE.
   r = client.SetTarget("Vehicle.Powertrain.Transmission.SelectedGear", SignalValue::Text("R"));
   PrintResult("SetTarget", "SelectedGear=R (moving)", r);
   Check(!r.accepted && r.code == ResultCode::UnsafeState, "gear change while moving rejected UNSAFE_STATE");
 
-  // 7) GetTarget reflects the last accepted target.
   ok = client.GetTarget("Vehicle.Powertrain.Transmission.SelectedGear", u);
   std::printf("GetTarget SelectedGear -> %s\n", u.has_target ? u.target.ToString().c_str() : "(none)");
   Check(ok && u.has_target && u.target.s == "D", "GetTarget returns D");
 
-  // 8) Sensors have no Target; wrong types are rejected.
   r = client.SetTarget("Vehicle.Speed", SignalValue::Double(30.0));
   PrintResult("SetTarget", "Vehicle.Speed=30 (sensor)", r);
   Check(!r.accepted && r.code == ResultCode::NotSettable, "sensor SetTarget rejected NOT_SETTABLE");
@@ -226,7 +200,6 @@ int main(int argc, char** argv) {
   PrintResult("SetTarget", "Headlights=LowBeam", r);
   Check(r.accepted, "headlights LowBeam accepted");
 
-  // 9) Leave the vehicle the way the scenario found it.
   Check(ParkVehicle(client), "vehicle parked again at the end");
   client.Unsubscribe(sub_speed);
   client.Unsubscribe(sub_gear);

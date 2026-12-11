@@ -1,19 +1,4 @@
-// Signal GUI — application-side HMI for the vehicle-signal PoC.
-// Uses ONLY the Signal API from C++ (see src/main.cpp); this file is pure UI.
-//
-// Layout approach: the vehicle itself is the primary state display.
-// Speed and gear are large and glanceable at the top of the center stage;
-// lamps, indicators, steering, door, trunk, wipers and EPB are drawn on a
-// vehicle silhouette and driven by live Current values. The silhouette can
-// be seen from four sides (TOP / SIDE / REAR / FRONT buttons); each view
-// shows the state that is meaningful from that side. The full
-// signal list and the operation controls live in slim side panels, and the
-// event log collapses to a strip. Clicking a part of the car (lamps, door,
-// trunk, indicators) issues the matching SetTarget.
 import { Button, Slider, ScrollView } from "std-widgets.slint";
-// The typeface is bundled and pinned so the window renders the same on every
-// host instead of following the host's default sans-serif (the screenshots in
-// docs/ were taken with Inter).
 import "fonts/Inter-Regular.otf";
 import "fonts/Inter-Bold.otf";
 
@@ -34,7 +19,7 @@ component SectionTitle inherits Text {
 }
 
 component Bar {
-    in property <float> value: 0;       // 0..100
+    in property <float> value: 0;
     in property <color> fill: #58a6ff;
     Rectangle {
         height: 6px;
@@ -66,7 +51,6 @@ export component AppWindow inherits Window {
     in-out property <string> last-result: "—";
     in-out property <bool> last-accepted: true;
 
-    // Control-panel display state (kept in sync with notifications in C++).
     in-out property <float> steering-value: 0;
     in-out property <float> throttle-value: 0;
     in-out property <float> hvac-temp-value: 22;
@@ -81,7 +65,6 @@ export component AppWindow inherits Window {
     in-out property <bool> trunk-open: false;
     in-out property <bool> taillights-on: false;
 
-    // Vehicle-visualization state: live Current values, set from C++.
     in property <float> viz-speed: 0;
     in property <float> viz-steering: 0;
     in property <float> viz-throttle: 0;
@@ -92,7 +75,6 @@ export component AppWindow inherits Window {
     in property <float> viz-odometer: 0;
     in property <float> viz-ext-temp: 0;
 
-    // UI-local animation / layout state.
     in-out property <bool> blink-on: true;
     in-out property <float> wiper-phase: 0;
     in-out property <bool> log-open: false;
@@ -100,20 +82,12 @@ export component AppWindow inherits Window {
     property <angle> wiper-angle: -55deg + 110deg * root.wiper-sweep;
     property <bool> brake-active: root.viz-brake > 2;
 
-    // Which side the vehicle is seen from: "top" | "side" | "rear" | "front".
-    // Every view is driven by the same live state; only the projection changes.
     in-out property <string> view: "top";
-    // The side / rear / front canvases are drawn at 520 px and scaled up to
-    // use the stage (the top view is tall and already fills it).
     property <float> stage-scale: 1.35;
-    // Side view: accumulated wheel rotation (deg) and body pitch. Both are
-    // visual derivations of Current values (speed, throttle, brake, gear).
     in-out property <float> wheel-phase: 0;
     property <angle> body-pitch: ((root.gear-value == "D" ? 0.02 : (root.gear-value == "R" ? -0.02 : 0)) * root.viz-throttle
         - (root.viz-speed >= 0 ? 0.035 : -0.035) * root.viz-brake) * 1deg;
 
-    // Generic SetTarget requests, dispatched by path; C++ builds the typed
-    // SignalValue from the catalog definition.
     callback set-double(string, float);
     callback set-text(string, string);
     callback set-bool(string, bool);
@@ -126,8 +100,6 @@ export component AppWindow inherits Window {
         triggered => { root.blink-on = !root.blink-on; }
     }
     Timer {
-        // Front is on the left in the side view, so forward motion turns the
-        // wheels counter-clockwise: omega = v / r with r = 0.35 m.
         interval: 33ms;
         running: root.view == "side" && Math.abs(root.viz-speed) > 0.3;
         triggered => { root.wheel-phase = Math.mod(root.wheel-phase - root.viz-speed * 1.5, 360); }
@@ -145,7 +117,6 @@ export component AppWindow inherits Window {
         padding: 12px;
         spacing: 10px;
 
-        // ---- Top bar ----
         HorizontalLayout {
             spacing: 10px;
             height: 26px;
@@ -194,7 +165,6 @@ export component AppWindow inherits Window {
             spacing: 10px;
             vertical-stretch: 1;
 
-            // ---- Signal list (left, secondary) ----
             Rectangle {
                 background: #101318;
                 border-color: #262c34;
@@ -247,7 +217,6 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- Center stage: the car is the display ----
             Rectangle {
                 background: #101318;
                 border-color: #262c34;
@@ -258,7 +227,6 @@ export component AppWindow inherits Window {
                     padding: 12px;
                     spacing: 6px;
 
-                    // Speed + gear, large and glanceable.
                     HorizontalLayout {
                         alignment: center;
                         spacing: 22px;
@@ -314,7 +282,6 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // View switcher: the same live state, seen from four sides.
                     HorizontalLayout {
                         alignment: center;
                         spacing: 4px;
@@ -346,8 +313,6 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Vehicle stage. Top-down view: front is up, all coordinates are
-                    // local to the 280x440 car canvas.
                     Rectangle {
                         vertical-stretch: 1;
                         if root.view == "top": Rectangle {
@@ -356,7 +321,6 @@ export component AppWindow inherits Window {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
 
-                            // Headlight beams.
                             if root.headlights-value != "Off": Rectangle {
                                 x: 26px; y: root.headlights-value == "HighBeam" ? -108px : -72px;
                                 width: 48px; height: root.headlights-value == "HighBeam" ? 118px : 82px;
@@ -368,58 +332,55 @@ export component AppWindow inherits Window {
                                 border-radius: 22px; background: #ffd76a26; transform-rotation: 9deg;
                             }
 
-                            // Wheels (behind body edges). Front pair steers.
-                            Rectangle { // FL
+                            Rectangle {
                                 x: 0px; y: 60px; width: 30px; height: 68px; border-radius: 11px;
                                 background: #07080a; border-color: #2b3036; border-width: 1px;
                                 transform-rotation: root.viz-steering * 1deg;
                             }
-                            Rectangle { // FR
+                            Rectangle {
                                 x: 250px; y: 60px; width: 30px; height: 68px; border-radius: 11px;
                                 background: #07080a; border-color: #2b3036; border-width: 1px;
                                 transform-rotation: root.viz-steering * 1deg;
                             }
-                            Rectangle { // RL
+                            Rectangle {
                                 x: 0px; y: 312px; width: 30px; height: 68px; border-radius: 11px;
                                 background: #07080a; border-color: #2b3036; border-width: 1px;
                             }
-                            Rectangle { // RR
+                            Rectangle {
                                 x: 250px; y: 312px; width: 30px; height: 68px; border-radius: 11px;
                                 background: #07080a; border-color: #2b3036; border-width: 1px;
                             }
 
-                            // Body shell.
                             Rectangle {
                                 x: 20px; y: 8px; width: 240px; height: 424px; border-radius: 68px;
                                 background: #252b33; border-color: #3d454f; border-width: 1px;
                             }
-                            Rectangle { // nose shading
+                            Rectangle {
                                 x: 34px; y: 16px; width: 212px; height: 92px; border-radius: 42px;
                                 background: #2b323c;
                             }
-                            Rectangle { // windshield
+                            Rectangle {
                                 x: 56px; y: 114px; width: 168px; height: 24px; border-radius: 10px;
                                 background: #22303f;
                             }
-                            Rectangle { // greenhouse / glass
+                            Rectangle {
                                 x: 48px; y: 126px; width: 184px; height: 198px; border-radius: 48px;
                                 background: #131a22; border-color: #2e3947; border-width: 1px;
                             }
-                            Rectangle { // roof
+                            Rectangle {
                                 x: 66px; y: 168px; width: 148px; height: 126px; border-radius: 34px;
                                 background: #1c242e;
                             }
-                            Rectangle { // rear window
+                            Rectangle {
                                 x: 60px; y: 316px; width: 160px; height: 20px; border-radius: 10px;
                                 background: #22303f;
                             }
-                            Rectangle { // trunk lid (slides back + darkens when open)
+                            Rectangle {
                                 x: 58px; y: root.trunk-open ? 376px : 352px; width: 164px; height: 56px; border-radius: 18px;
                                 background: root.trunk-open ? #0d1117 : #2b323c;
                                 border-color: root.trunk-open ? #3d454f : transparent; border-width: 1px;
                             }
 
-                            // Wiper arm on the windshield.
                             if root.wipers-value != "Off": Rectangle {
                                 x: 137px; y: 74px; width: 5px; height: 66px; border-radius: 2px;
                                 background: #9aa4ae;
@@ -427,7 +388,6 @@ export component AppWindow inherits Window {
                                 transform-rotation: root.wiper-angle;
                             }
 
-                            // Front-left door, hinged at its front edge.
                             Rectangle {
                                 x: 15px; y: 132px; width: 14px; height: 98px; border-radius: 6px;
                                 background: #313a45; border-color: #454f5a; border-width: 1px;
@@ -435,77 +395,71 @@ export component AppWindow inherits Window {
                                 transform-rotation: root.door-open ? -64deg : 0deg;
                             }
 
-                            // Lamps.
-                            Rectangle { // headlight L
+                            Rectangle {
                                 x: 40px; y: 20px; width: 36px; height: 13px; border-radius: 6px;
                                 background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #ffe9a8 : #ffd76a);
                             }
-                            Rectangle { // headlight R
+                            Rectangle {
                                 x: 204px; y: 20px; width: 36px; height: 13px; border-radius: 6px;
                                 background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #ffe9a8 : #ffd76a);
                             }
-                            Rectangle { // taillight L (brake overrides to bright red)
+                            Rectangle {
                                 x: 42px; y: 406px; width: 36px; height: 11px; border-radius: 5px;
                                 background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
                             }
-                            Rectangle { // taillight R
+                            Rectangle {
                                 x: 202px; y: 406px; width: 36px; height: 11px; border-radius: 5px;
                                 background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
                             }
-                            Rectangle { // indicator FL
+                            Rectangle {
                                 x: 28px; y: 44px; width: 15px; height: 10px; border-radius: 4px;
                                 background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
-                            Rectangle { // indicator FR
+                            Rectangle {
                                 x: 237px; y: 44px; width: 15px; height: 10px; border-radius: 4px;
                                 background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
-                            Rectangle { // indicator RL
+                            Rectangle {
                                 x: 28px; y: 388px; width: 15px; height: 10px; border-radius: 4px;
                                 background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
-                            Rectangle { // indicator RR
+                            Rectangle {
                                 x: 237px; y: 388px; width: 15px; height: 10px; border-radius: 4px;
                                 background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
 
-                            // Clickable parts -> SetTarget.
-                            TouchArea { // headlights (front band, corners left to indicators)
+                            TouchArea {
                                 x: 60px; y: 0px; width: 160px; height: 58px;
                                 mouse-cursor: pointer;
                                 clicked => { root.cycle-headlights(); }
                             }
-                            TouchArea { // indicator L corner
+                            TouchArea {
                                 x: 8px; y: 26px; width: 48px; height: 44px;
                                 mouse-cursor: pointer;
                                 clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); }
                             }
-                            TouchArea { // indicator R corner
+                            TouchArea {
                                 x: 224px; y: 26px; width: 48px; height: 44px;
                                 mouse-cursor: pointer;
                                 clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Right", !root.indicator-right); }
                             }
-                            TouchArea { // door
+                            TouchArea {
                                 x: 0px; y: 118px; width: 52px; height: 126px;
                                 mouse-cursor: pointer;
                                 clicked => { root.set-bool("Vehicle.Cabin.Door.Row1.Left.IsOpen", !root.door-open); }
                             }
-                            TouchArea { // trunk
+                            TouchArea {
                                 x: 52px; y: 344px; width: 176px; height: 52px;
                                 mouse-cursor: pointer;
                                 clicked => { root.set-bool("Vehicle.Body.Trunk.IsOpen", !root.trunk-open); }
                             }
-                            TouchArea { // taillights (rear band)
+                            TouchArea {
                                 x: 20px; y: 398px; width: 240px; height: 42px;
                                 mouse-cursor: pointer;
                                 clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); }
                             }
                         }
 
-                        // ---- Side view (left side; front of the car is on the left) ----
-                        // 520x250 canvas, ~110 px/m: wheel centres at x = 112 / 408,
-                        // ground line at y = 215. The body pitches a little with
-                        // throttle / brake (derived from Current values, purely visual).
                         if root.view == "side": Rectangle {
                             width: 520px;
                             height: 250px;
@@ -513,65 +467,57 @@ export component AppWindow inherits Window {
                             y: (parent.height - self.height) / 2;
                             transform-scale: root.stage-scale;
 
-                            // Ground + contact shadow (ride-height reference).
                             Rectangle { x: -60px; y: 215px; width: 640px; height: 1px; background: #2b323c; }
                             Rectangle { x: 44px; y: 211px; width: 432px; height: 9px; border-radius: 4px; background: #05060899; }
 
-                            // Headlight beam, thrown forward (to the left).
                             if root.headlights-value != "Off": Rectangle {
                                 x: root.headlights-value == "HighBeam" ? -112px : -66px; y: 110px;
                                 width: root.headlights-value == "HighBeam" ? 140px : 94px; height: 30px;
                                 border-radius: 15px; background: #ffd76a26;
                             }
 
-                            // Body group: pitches around the middle of the wheelbase.
                             Rectangle {
                                 x: 0px; y: 0px; width: 520px; height: 250px;
                                 transform-origin: { x: 260px, y: 177px };
                                 transform-rotation: root.body-pitch;
                                 animate transform-rotation { duration: 220ms; easing: ease-out; }
 
-                                Path { // body shell
+                                Path {
                                     x: 0px; y: 0px; width: 520px; height: 250px;
                                     viewbox-width: 520; viewbox-height: 250;
                                     commands: "M 22 182 L 22 140 Q 24 118 60 111 L 150 101 L 205 58 Q 215 50 235 50 L 345 50 Q 370 50 390 66 L 430 100 L 485 106 Q 500 110 500 130 L 500 182 Z";
                                     fill: #252b33; stroke: #3d454f; stroke-width: 1px;
                                 }
-                                Path { // side glass
+                                Path {
                                     x: 0px; y: 0px; width: 520px; height: 250px;
                                     viewbox-width: 520; viewbox-height: 250;
                                     commands: "M 164 101 L 211 63 Q 217 58 232 58 L 340 58 Q 360 58 374 70 L 410 101 Z";
                                     fill: #131a22; stroke: #2e3947; stroke-width: 1px;
                                 }
-                                Rectangle { x: 296px; y: 58px; width: 7px; height: 44px; background: #252b33; } // B pillar
-                                Rectangle { x: 26px; y: 168px; width: 470px; height: 12px; border-radius: 5px; background: #1a2027; } // sill / skirt
+                                Rectangle { x: 296px; y: 58px; width: 7px; height: 44px; background: #252b33; }
+                                Rectangle { x: 26px; y: 168px; width: 470px; height: 12px; border-radius: 5px; background: #1a2027; }
 
-                                // Front-left door: opening (dark when open) + panel.
-                                // An outward-swung door is foreshortened in a side
-                                // projection, so the open panel is drawn narrower,
-                                // anchored at its front hinge.
                                 Rectangle {
                                     x: 208px; y: 62px; width: 88px; height: 106px; border-radius: 6px;
                                     background: root.door-open ? #07090c : transparent;
                                     border-color: #454f5a; border-width: 1px;
                                 }
-                                Rectangle { // door panel (lower)
+                                Rectangle {
                                     x: 208px; y: 102px; width: root.door-open ? 36px : 88px; height: 66px; border-radius: 6px;
                                     background: root.door-open ? #3a4450 : #2b323c; border-color: root.door-open ? #8b98a6 : #454f5a; border-width: 1px;
                                     animate width { duration: 250ms; easing: ease-in-out; }
                                 }
-                                Rectangle { // door window frame (follows the panel when open)
+                                Rectangle {
                                     x: 212px; y: 64px; width: root.door-open ? 30px : 82px; height: 38px; border-radius: 5px;
                                     background: root.door-open ? #22303f : transparent; border-color: root.door-open ? #8b98a6 : transparent; border-width: 1px;
                                     animate width { duration: 250ms; easing: ease-in-out; }
                                 }
-                                Rectangle { // handle
+                                Rectangle {
                                     x: root.door-open ? 232px : 276px; y: 112px; width: root.door-open ? 7px : 14px; height: 4px; border-radius: 2px; background: #9aa4ae;
                                     animate x { duration: 250ms; easing: ease-in-out; }
                                 }
-                                Rectangle { x: 197px; y: 90px; width: 15px; height: 10px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; } // mirror
+                                Rectangle { x: 197px; y: 90px; width: 15px; height: 10px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; }
 
-                                // Trunk lid on the rear deck, hinged at its front edge.
                                 Rectangle {
                                     x: 414px; y: 96px; width: 74px; height: 7px; border-radius: 3px;
                                     background: root.trunk-open ? #3a4450 : #2b323c; border-color: root.trunk-open ? #8b98a6 : #454f5a; border-width: 1px;
@@ -581,36 +527,33 @@ export component AppWindow inherits Window {
                                 }
                                 if root.trunk-open: Rectangle { x: 420px; y: 101px; width: 62px; height: 6px; border-radius: 3px; background: #07090c; }
 
-                                // Lamps (left side of the car).
-                                Rectangle { // headlight
+                                Rectangle {
                                     x: 23px; y: 118px; width: 24px; height: 13px; border-radius: 6px;
                                     background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #ffe9a8 : #ffd76a);
                                 }
-                                Rectangle { // taillight (brake overrides to bright red)
+                                Rectangle {
                                     x: 477px; y: 116px; width: 22px; height: 13px; border-radius: 6px;
                                     background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
                                 }
-                                Rectangle { // indicator front-left
+                                Rectangle {
                                     x: 30px; y: 136px; width: 14px; height: 8px; border-radius: 4px;
                                     background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                                 }
-                                Rectangle { // side repeater
+                                Rectangle {
                                     x: 168px; y: 120px; width: 12px; height: 6px; border-radius: 3px;
                                     background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                                 }
-                                Rectangle { // indicator rear-left
+                                Rectangle {
                                     x: 478px; y: 134px; width: 14px; height: 8px; border-radius: 4px;
                                     background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                                 }
 
-                                // Wheel arches (part of the body, so they pitch with it).
                                 for ax in [66px, 362px]: Rectangle {
                                     x: ax; y: 131px; width: 92px; height: 51px; clip: true;
                                     Rectangle { x: 0px; y: 0px; width: 92px; height: 92px; border-radius: 46px; background: #0b0d10; }
                                 }
                             }
 
-                            // Wheels stay on the ground; the spoke shows rotation while moving.
                             for wx in [74px, 370px]: Rectangle {
                                 x: wx; y: 139px; width: 76px; height: 76px; border-radius: 38px;
                                 background: #07080a; border-color: #2b3036; border-width: 2px;
@@ -625,7 +568,7 @@ export component AppWindow inherits Window {
                                 }
                                 Rectangle { x: 32px; y: 32px; width: 12px; height: 12px; border-radius: 6px; background: #c9d1d9; }
                             }
-                            if root.epb-engaged: Rectangle { // EPB acts on the rear axle
+                            if root.epb-engaged: Rectangle {
                                 x: 399px; y: 168px; width: 18px; height: 18px; border-radius: 9px; background: #b02a2a;
                                 Text { text: "P"; font-size: 11px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
                             }
@@ -636,7 +579,6 @@ export component AppWindow inherits Window {
                                 font-size: 10px; color: #7d8590;
                             }
 
-                            // Clickable parts -> SetTarget.
                             TouchArea { x: 0px; y: 100px; width: 62px; height: 34px; mouse-cursor: pointer; clicked => { root.cycle-headlights(); } }
                             TouchArea { x: 20px; y: 134px; width: 40px; height: 16px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); } }
                             TouchArea { x: 158px; y: 112px; width: 32px; height: 22px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); } }
@@ -645,8 +587,6 @@ export component AppWindow inherits Window {
                             TouchArea { x: 468px; y: 108px; width: 44px; height: 26px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); } }
                         }
 
-                        // ---- Rear view (seen from behind: the car's left is on the left) ----
-                        // 520x270 canvas, ~150 px/m, car centred at x = 260, ground at y = 240.
                         if root.view == "rear": Rectangle {
                             width: 520px;
                             height: 270px;
@@ -657,15 +597,12 @@ export component AppWindow inherits Window {
                             Rectangle { x: -40px; y: 240px; width: 600px; height: 1px; background: #2b323c; }
                             Rectangle { x: 120px; y: 236px; width: 280px; height: 9px; border-radius: 4px; background: #05060899; }
 
-                            // Lamp glow behind the body.
                             if root.taillights-on || root.brake-active: Rectangle { x: 120px; y: 108px; width: 86px; height: 48px; border-radius: 24px; background: root.brake-active ? #ff2d2040 : #e5484d26; }
                             if root.taillights-on || root.brake-active: Rectangle { x: 314px; y: 108px; width: 86px; height: 48px; border-radius: 24px; background: root.brake-active ? #ff2d2040 : #e5484d26; }
 
-                            // Rear wheels.
                             Rectangle { x: 115px; y: 178px; width: 34px; height: 62px; border-radius: 8px; background: #07080a; border-color: #2b3036; border-width: 1px; }
                             Rectangle { x: 371px; y: 178px; width: 34px; height: 62px; border-radius: 8px; background: #07080a; border-color: #2b3036; border-width: 1px; }
 
-                            // Front-left door seen edge-on from behind: sticks out on the left when open.
                             if root.door-open: Rectangle {
                                 x: 30px; y: 116px; width: 98px; height: 72px; border-radius: 6px;
                                 background: #3a4450; border-color: #8b98a6; border-width: 1px;
@@ -675,31 +612,30 @@ export component AppWindow inherits Window {
                                 background: #22303f99; border-color: #8b98a6; border-width: 1px;
                             }
 
-                            Path { // greenhouse
+                            Path {
                                 x: 0px; y: 0px; width: 520px; height: 270px;
                                 viewbox-width: 520; viewbox-height: 270;
                                 commands: "M 158 114 L 184 42 Q 189 30 204 30 L 316 30 Q 331 30 336 42 L 362 114 Z";
                                 fill: #252b33; stroke: #3d454f; stroke-width: 1px;
                             }
-                            Path { // rear window
+                            Path {
                                 x: 0px; y: 0px; width: 520px; height: 270px;
                                 viewbox-width: 520; viewbox-height: 270;
                                 commands: "M 178 106 L 197 50 Q 200 43 209 43 L 311 43 Q 320 43 323 50 L 342 106 Z";
                                 fill: #131a22; stroke: #2e3947; stroke-width: 1px;
                             }
-                            Rectangle { // high-mount stop lamp
+                            Rectangle {
                                 x: 238px; y: 46px; width: 44px; height: 5px; border-radius: 2px;
                                 background: root.brake-active ? #ff2d20 : #3a2224;
                             }
-                            Rectangle { x: 112px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; } // mirror L
-                            Rectangle { x: 390px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; } // mirror R
-                            Rectangle { // body
+                            Rectangle { x: 112px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; }
+                            Rectangle { x: 390px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; }
+                            Rectangle {
                                 x: 125px; y: 108px; width: 270px; height: 108px; border-radius: 24px;
                                 background: #252b33; border-color: #3d454f; border-width: 1px;
                             }
-                            Rectangle { x: 130px; y: 188px; width: 260px; height: 26px; border-radius: 11px; background: #1a2027; } // bumper
+                            Rectangle { x: 130px; y: 188px; width: 260px; height: 26px; border-radius: 11px; background: #1a2027; }
 
-                            // Trunk: dark opening + lid that lifts when open.
                             Rectangle {
                                 x: 198px; y: 116px; width: 124px; height: 62px; border-radius: 10px;
                                 background: root.trunk-open ? #07090c : #20262e; border-color: #454f5a; border-width: 1px;
@@ -708,23 +644,22 @@ export component AppWindow inherits Window {
                                 x: 196px; y: root.trunk-open ? 40px : 114px; width: 128px; height: root.trunk-open ? 74px : 66px; border-radius: 10px;
                                 background: root.trunk-open ? #3a4450 : #2b323c; border-color: root.trunk-open ? #8b98a6 : #454f5a; border-width: 1px;
                                 animate y, height { duration: 300ms; easing: ease-in-out; }
-                                Rectangle { x: 39px; y: parent.height - 26px; width: 50px; height: 15px; border-radius: 3px; background: #39404a; } // plate
+                                Rectangle { x: 39px; y: parent.height - 26px; width: 50px; height: 15px; border-radius: 3px; background: #39404a; }
                             }
 
-                            // Lamps.
-                            Rectangle { // taillight L
+                            Rectangle {
                                 x: 134px; y: 122px; width: 58px; height: 20px; border-radius: 8px;
                                 background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
                             }
-                            Rectangle { // taillight R
+                            Rectangle {
                                 x: 328px; y: 122px; width: 58px; height: 20px; border-radius: 8px;
                                 background: root.brake-active ? #ff2d20 : (root.taillights-on ? #e5484d : #472b2e);
                             }
-                            Rectangle { // indicator RL
+                            Rectangle {
                                 x: 134px; y: 147px; width: 32px; height: 11px; border-radius: 5px;
                                 background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
-                            Rectangle { // indicator RR
+                            Rectangle {
                                 x: 354px; y: 147px; width: 32px; height: 11px; border-radius: 5px;
                                 background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
@@ -737,7 +672,6 @@ export component AppWindow inherits Window {
                                 font-size: 10px; color: #7d8590;
                             }
 
-                            // Clickable parts -> SetTarget.
                             TouchArea { x: 126px; y: 114px; width: 70px; height: 30px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); } }
                             TouchArea { x: 324px; y: 114px; width: 70px; height: 30px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Taillights", !root.taillights-on); } }
                             TouchArea { x: 126px; y: 144px; width: 70px; height: 24px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Left", !root.indicator-left); } }
@@ -746,8 +680,6 @@ export component AppWindow inherits Window {
                             TouchArea { x: 30px; y: 60px; width: 96px; height: 130px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Cabin.Door.Row1.Left.IsOpen", !root.door-open); } }
                         }
 
-                        // ---- Front view (seen from ahead: the car's LEFT is on the viewer's right) ----
-                        // Same 520x270 canvas / scale as the rear view.
                         if root.view == "front": Rectangle {
                             width: 520px;
                             height: 270px;
@@ -758,7 +690,6 @@ export component AppWindow inherits Window {
                             Rectangle { x: -40px; y: 240px; width: 600px; height: 1px; background: #2b323c; }
                             Rectangle { x: 120px; y: 236px; width: 280px; height: 9px; border-radius: 4px; background: #05060899; }
 
-                            // Headlight glow (bigger for high beam).
                             if root.headlights-value != "Off": Rectangle {
                                 x: root.headlights-value == "HighBeam" ? 98px : 112px; y: root.headlights-value == "HighBeam" ? 92px : 104px;
                                 width: root.headlights-value == "HighBeam" ? 130px : 102px; height: root.headlights-value == "HighBeam" ? 80px : 56px;
@@ -770,8 +701,6 @@ export component AppWindow inherits Window {
                                 border-radius: self.height / 2; background: root.headlights-value == "HighBeam" ? #ffe9a84d : #ffd76a33;
                             }
 
-                            // Front wheels: a steered tyre shows more of its tread, so
-                            // it gets wider with |steering| and leans toward the turn.
                             for wc in [132px, 388px]: Rectangle {
                                 width: 34px * Math.cos(root.viz-steering * 1deg) + 72px * Math.abs(Math.sin(root.viz-steering * 1deg));
                                 x: wc - self.width / 2 + root.viz-steering * 0.18px;
@@ -780,7 +709,6 @@ export component AppWindow inherits Window {
                                 Rectangle { x: parent.width / 2 - 1px; y: 4px; width: 2px; height: 54px; background: #20252b; }
                             }
 
-                            // Front-left door seen from ahead: sticks out on the viewer's right when open.
                             if root.door-open: Rectangle {
                                 x: 392px; y: 116px; width: 98px; height: 72px; border-radius: 6px;
                                 background: #3a4450; border-color: #8b98a6; border-width: 1px;
@@ -790,19 +718,18 @@ export component AppWindow inherits Window {
                                 background: #22303f99; border-color: #8b98a6; border-width: 1px;
                             }
 
-                            Path { // greenhouse
+                            Path {
                                 x: 0px; y: 0px; width: 520px; height: 270px;
                                 viewbox-width: 520; viewbox-height: 270;
                                 commands: "M 158 114 L 184 42 Q 189 30 204 30 L 316 30 Q 331 30 336 42 L 362 114 Z";
                                 fill: #252b33; stroke: #3d454f; stroke-width: 1px;
                             }
-                            Path { // windshield
+                            Path {
                                 x: 0px; y: 0px; width: 520px; height: 270px;
                                 viewbox-width: 520; viewbox-height: 270;
                                 commands: "M 174 108 L 195 48 Q 198 41 207 41 L 313 41 Q 322 41 325 48 L 346 108 Z";
                                 fill: #17212b; stroke: #2e3947; stroke-width: 1px;
                             }
-                            // Wiper sweeping on the windshield.
                             if root.wipers-value != "Off": Rectangle {
                                 x: 258px; y: 50px; width: 4px; height: 56px; border-radius: 2px; background: #c9d1d9;
                                 transform-origin: { x: 2px, y: 55px };
@@ -810,29 +737,28 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { x: 112px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; }
                             Rectangle { x: 390px; y: 90px; width: 18px; height: 12px; border-radius: 4px; background: #313a45; border-color: #454f5a; border-width: 1px; }
-                            Rectangle { // body
+                            Rectangle {
                                 x: 125px; y: 108px; width: 270px; height: 108px; border-radius: 24px;
                                 background: #252b33; border-color: #3d454f; border-width: 1px;
                             }
-                            Rectangle { x: 150px; y: 110px; width: 220px; height: 10px; border-radius: 5px; background: #2b323c; } // hood edge
-                            Rectangle { x: 205px; y: 150px; width: 110px; height: 28px; border-radius: 8px; background: #0d1117; border-color: #2e3947; border-width: 1px; } // grille
-                            Rectangle { x: 130px; y: 188px; width: 260px; height: 26px; border-radius: 11px; background: #1a2027; } // bumper
-                            Rectangle { x: 235px; y: 193px; width: 50px; height: 15px; border-radius: 3px; background: #39404a; } // plate
+                            Rectangle { x: 150px; y: 110px; width: 220px; height: 10px; border-radius: 5px; background: #2b323c; }
+                            Rectangle { x: 205px; y: 150px; width: 110px; height: 28px; border-radius: 8px; background: #0d1117; border-color: #2e3947; border-width: 1px; }
+                            Rectangle { x: 130px; y: 188px; width: 260px; height: 26px; border-radius: 11px; background: #1a2027; }
+                            Rectangle { x: 235px; y: 193px; width: 50px; height: 15px; border-radius: 3px; background: #39404a; }
 
-                            // Lamps (mirrored: the car's right is on the viewer's left).
-                            Rectangle { // headlight R (viewer left)
+                            Rectangle {
                                 x: 134px; y: 122px; width: 58px; height: 20px; border-radius: 8px;
                                 background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #fff6d6 : #ffd76a);
                             }
-                            Rectangle { // headlight L (viewer right)
+                            Rectangle {
                                 x: 328px; y: 122px; width: 58px; height: 20px; border-radius: 8px;
                                 background: root.headlights-value == "Off" ? #39404a : (root.headlights-value == "HighBeam" ? #fff6d6 : #ffd76a);
                             }
-                            Rectangle { // indicator FR (viewer left)
+                            Rectangle {
                                 x: 134px; y: 147px; width: 32px; height: 11px; border-radius: 5px;
                                 background: root.indicator-right ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
-                            Rectangle { // indicator FL (viewer right)
+                            Rectangle {
                                 x: 354px; y: 147px; width: 32px; height: 11px; border-radius: 5px;
                                 background: root.indicator-left ? (root.blink-on ? #ffb020 : #6b5410) : #333a42;
                             }
@@ -845,7 +771,6 @@ export component AppWindow inherits Window {
                                 font-size: 10px; color: #7d8590;
                             }
 
-                            // Clickable parts -> SetTarget.
                             TouchArea { x: 126px; y: 114px; width: 70px; height: 30px; mouse-cursor: pointer; clicked => { root.cycle-headlights(); } }
                             TouchArea { x: 324px; y: 114px; width: 70px; height: 30px; mouse-cursor: pointer; clicked => { root.cycle-headlights(); } }
                             TouchArea { x: 126px; y: 144px; width: 70px; height: 24px; mouse-cursor: pointer; clicked => { root.set-bool("Vehicle.Body.Lights.Indicators.Right", !root.indicator-right); } }
@@ -855,7 +780,6 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Pedals + status chips under the car.
                     HorizontalLayout {
                         spacing: 14px;
                         height: 18px;
@@ -908,7 +832,6 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- Controls (right) ----
             Rectangle {
                 background: #101318;
                 border-color: #262c34;
@@ -1016,7 +939,6 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ---- Last operation result ----
         Rectangle {
             height: 26px;
             border-radius: 6px;
@@ -1032,7 +954,6 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ---- Event log (collapsible strip) ----
         Rectangle {
             height: root.log-open ? 150px : 32px;
             animate height { duration: 150ms; }

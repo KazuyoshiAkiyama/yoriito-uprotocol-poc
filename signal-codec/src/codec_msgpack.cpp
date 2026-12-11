@@ -8,10 +8,6 @@ namespace {
 using namespace signal_api;
 namespace tp = transport_port;
 
-// Positional array encoding (schema is fixed by field order):
-// [type, method, source, sink, correlation_id, signal_path,
-//  has_value, value[5], has_target, target[5],
-//  accepted, result_code, reason, availability, quality, sequence, timestamp_ms]
 void PackValue(msgpack::packer<msgpack::sbuffer>& pk, const SignalValue& v) {
   pk.pack_array(5);
   pk.pack(static_cast<int>(v.type));
@@ -89,8 +85,8 @@ class MsgpackCodec : public ICodec {
   }
 };
 
-}  // namespace
+}
 
 std::unique_ptr<ICodec> MakeMsgpackCodec() { return std::unique_ptr<ICodec>(new MsgpackCodec()); }
 
-}  // namespace signal_codec
+}

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Fetch third-party sources that are built as part of this project.
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p .deps

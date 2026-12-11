@@ -1,5 +1,3 @@
-// Distributed Router process: routes uProtocol messages per its config.
-//   router --config configs/central-router.conf
 #include <csignal>
 #include <cstdio>
 #include <cstring>

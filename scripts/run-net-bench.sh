@@ -1,10 +1,4 @@
 #!/bin/bash
-# Run the through-the-path benchmarks (net-bench) for every L1 and write the
-# raw results as JSON lines. docs/performance.md is generated from them by
-# scripts/perf-report.py.
-#
-#   scripts/run-net-bench.sh [results.jsonl]      (default: docs/perf-results.jsonl)
-#   QUICK=1 scripts/run-net-bench.sh /tmp/x.jsonl (small sample counts, smoke test)
 set -u
 cd "$(dirname "$0")/.."
 BUILD=${BUILD_DIR:-$PWD/build}
@@ -12,7 +6,6 @@ OUT=${1:-docs/perf-results.jsonl}
 NB="$BUILD/net-bench/net-bench"
 RPC_N=5000; PUB_N=5000; FLOOD_N=100000; SIG_N=2000; STARTS=10
 [ -n "${QUICK:-}" ] && { RPC_N=300; PUB_N=500; FLOOD_N=5000; SIG_N=200; STARTS=3; }
-# VARIANTS limits the run to some L1 variants (default: all), e.g. to redo one.
 VARIANTS=${VARIANTS:-zenoh zenoh-inline tcp mqtt-qos0 mqtt-qos1}
 want() { case " $VARIANTS " in *" $1 "*) return 0;; esac; return 1; }
 LOG=$(mktemp -d /tmp/poc-bench.XXXXXX)
@@ -24,13 +17,12 @@ stop_all() {
   for p in $PIDS; do kill $p 2>/dev/null; done
   sleep 0.4
   for p in $PIDS; do kill -9 $p 2>/dev/null; done
-  [ -n "$PIDS" ] && wait $PIDS 2>/dev/null   # only ours: a bare wait would block on the broker
+  [ -n "$PIDS" ] && wait $PIDS 2>/dev/null
   PIDS=""
 }
 trap 'stop_all; exit 1' INT TERM
 trap stop_all EXIT
 
-# A private broker for the mqtt cases.
 MQTT_PORT=${POC_MQTT_PORT:-18831}
 printf 'listener %s 127.0.0.1\nallow_anonymous true\npersistence false\nset_tcp_nodelay true\n' "$MQTT_PORT" > "$LOG/mosquitto.conf"
 mosquitto -c "$LOG/mosquitto.conf" > "$LOG/broker.log" 2>&1 &
@@ -40,7 +32,6 @@ trap 'stop_all; kill $BROKER 2>/dev/null' EXIT
 export POC_MQTT_BROKER="127.0.0.1:$MQTT_PORT"
 sleep 0.5
 
-# variant -> environment
 setenv() {
   unset POC_L1 POC_MQTT_QOS POC_ZENOH_INLINE_SEND POC_CODEC
   case "$1" in
@@ -52,7 +43,7 @@ setenv() {
   esac
 }
 
-topology_up() {   # direct | r1 | r2
+topology_up() {
   case "$1" in
     direct) start server "$NB" server --config configs/bench/direct-server.conf ;;
     r1) start router-a "$BUILD/router/router" --config configs/bench/r1-router-a.conf
@@ -81,7 +72,7 @@ done
 echo "== 2. codec through the path (2 Routers) =="
 for v in zenoh tcp mqtt-qos0; do
   want $v || continue
-  for codec in msgpack json; do     # protobuf is covered by step 1
+  for codec in msgpack json; do
     setenv $v; export POC_CODEC=$codec
     topology_up r2
     echo "-- $v / r2 / $codec"

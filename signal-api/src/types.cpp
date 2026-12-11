@@ -50,4 +50,4 @@ const char* QualityName(Quality q) {
   return "Invalid";
 }
 
-}  // namespace signal_api
+}
