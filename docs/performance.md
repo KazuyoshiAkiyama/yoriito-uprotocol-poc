@@ -1,186 +1,172 @@
-# 通信経路を通した性能評価
+# Performance through the communication path
 
-`codec-bench`（コーデック単体：protobuf 82 B 等）とは別に、**uP-L2＋コーデック＋
-L1＋Router を実際に通した**数値を、L1 ごとに取った。計測ツールは `net-bench`、
-実行は `scripts/run-net-bench.sh`、表の生成は `scripts/perf-report.py`
-（生データは `docs/perf-results.jsonl`）。
+`codec-bench` measures a codec by itself. A protobuf payload in that bench is 82 B. The numbers here are separate. Each run passes through uP-L2, the codec, L1, and a router. There is one set of numbers per L1. The tool is `net-bench`. The runner is `scripts/run-net-bench.sh`. `scripts/perf-report.py` builds the tables in Results from `docs/perf-results.jsonl`.
 
-## 1. 前提条件（必ず先に読むこと）
+## Preconditions
 
-- **同一マシン内のプロセス間通信**。全プロセスが 1 台の VM 上で、リンクは
-  すべて loopback（127.0.0.1）。実ネットワークの遅延・損失・帯域は含まない。
-  車載 Ethernet／CAN FD 上の数値ではない。
-- マシン：2 vCPU の VM（Intel Xeon 2.1 GHz、メモリ 8 GB、Linux 6.18、
-  コンテナ内）。クライアント・サーバー・Router（・ブローカー）が 2 コアを
-  取り合うので、**プロセス数の多い経路ほどスケジューリング待ちが乗る**。
-  とくに p99 以上と max は L1 の性質というより CPU の取り合いを見ている。
-- ビルド：GCC 13.3、Release（`-O3`）。zenoh-pico 1.10（2026-11-09 時点の main）、
-  mosquitto / libmosquitto 2.0.18、ブローカーは `set_tcp_nodelay true`。
-- 各ケースは 1 回の実行。測定の繰り返しによる信頼区間は取っていない。
-  数 % の差は誤差として読むこと。
-- 時刻は CLOCK_MONOTONIC（ns）。送受が同一マシンなので片道遅延に時計合わせは
-  不要。
+Read this section before the tables. Every number below holds only inside these limits.
 
-## 2. 何を測ったか
+- The traffic is inter-process communication on one machine. Every process runs on one VM. Every link is loopback, `127.0.0.1`. The numbers do not include delay, loss, or bandwidth of a real network. They are not numbers for automotive Ethernet or CAN FD.
+- The machine is a 2 vCPU VM, an Intel Xeon at 2.1 GHz, with 8 GB of memory, Linux 6.18, inside a container. The client, the server, the routers, and sometimes a broker share those 2 cores. A path with more processes waits on the scheduler more often. p99 and above, and max, show that fight for the CPU more than they show a property of the L1.
+- The build is GCC 13.3, Release (`-O3`). zenoh-pico is 1.10, main as of 2026-11-09. mosquitto and libmosquitto are 2.0.18. The broker has `set_tcp_nodelay true`.
+- Each case is one run. There is no confidence interval from repeats. Read a difference of a few percent as noise.
+- The clock is `CLOCK_MONOTONIC`, in nanoseconds. The sender and the receiver are on the same machine, so one-way delay does not need the clocks to be aligned.
 
-| 観点 | 方法 |
+## What was measured
+
+| Question | Method |
 |---|---|
-| RPC 往復レイテンシ | クライアントが RpcRequest を送り、エコーサーバーの RpcResponse を受けるまで。逐次 5,000 回（ウォームアップ 500 回を除く）。要求と応答は同サイズ |
-| 経路の長さ | 直結（Router 0・リンク 1 本）／Router 1 段（リンク 2 本）／Router 2 段（リンク 3 本）。2 段は hpc-app → Central Router → Front Router → chassis-ecu と同じ形 |
-| Router 中継のコスト | 上の 3 経路の p50 の差分 |
-| メッセージサイズ | `reason` フィールドにパディングを入れ、要求 77 B／約 1.1 KB／約 16 KB |
-| コーデック | protobuf／msgpack／json を経路全体で切り替え（`POC_CODEC`）、Router 2 段で RPC |
-| Pub/Sub 遅延分布 | サーバーが 1,000 msg/s で 5,000 件 Publish（送出時刻入り）、クライアントが受信時刻との差を記録。Router は購読 RPC の通過で学習した逆経路に中継 |
-| Pub/Sub スループット | 同じ経路で 100,000 件を無制限に送出し、受信側の到着レートと欠落を見る |
-| 起動時間 | 起動済み Router にクライアントが接続してから、リンク確立（WaitReady）と最初の RPC 成功まで。10 回 |
-| 実スタック照合 | デモと同じ全プロセス構成で、SignalClient の GetCurrent／SetTarget を実 Zone ECU に対して 2,000 回 |
+| RPC round-trip latency | The client sends an RpcRequest and waits for the echo server's RpcResponse. 5,000 calls in sequence, after 500 warmup calls. The request and the response are the same size. |
+| Path length | Direct, with 0 routers and 1 link. 1 router, with 2 links. 2 routers, with 3 links. The 2-router path has the same shape as hpc-app, Central Router, Front Router, chassis-ecu. |
+| Cost of a router relay | The difference in p50 across those 3 paths. |
+| Message size | Padding in the `reason` field. Requests of 77 B, about 1.1 KB, and about 16 KB. |
+| Codec | protobuf, msgpack, and json, switched for the whole path with `POC_CODEC`. RPC through 2 routers. |
+| Pub/sub delay distribution | The server publishes 5,000 messages at 1,000 msg/s, with the send time in the message. The client records the gap to the receive time. The router forwards on the reverse path it learned when the subscribe RPC passed through. |
+| Pub/sub throughput | The same path sends 100,000 messages with no rate limit. The receiver records the arrival rate and the loss. |
+| Startup time | From the moment the client connects to a router that is already up, until the link is up (`WaitReady`), and until the first RPC succeeds. 10 trials. |
+| Check against the real stack | The same full process set as the demo. `SignalClient` calls `GetCurrent` and `SetTarget` on a real zone ECU, 2,000 times. |
 
-L1 の変種は 5 つ：zenoh-pico（既定＝専用送信スレッド）、zenoh-pico inline 送信
-（`POC_ZENOH_INLINE_SEND=1`。送信スレッドへの受け渡しを省いた従来方式で、
-受け渡しのコストを見るための比較対象。`docs/l1-swap.md` §5 の理由で既定には
-していない）、素の TCP、MQTT 5 QoS 0、MQTT 5 QoS 1。
+There are 5 L1 variants. zenoh-pico is the default, and it uses a dedicated send thread. zenoh-pico inline send sets `POC_ZENOH_INLINE_SEND=1`. It skips the handoff to the send thread. It is the old method, kept so the handoff cost can be measured. It is not the default, for the reasons in [docs/l1-swap.md](docs/l1-swap.md) section 5. The other variants are raw TCP, MQTT 5 QoS 0, and MQTT 5 QoS 1.
 
-4.1〜4.7 は `net-bench` のエコーサーバー相手で、Transport Port（`ITransport`）の
-高さで測っている（Provider の検証処理や PAL は含まない）。Signal API と実 Provider
-を含めた数値は 4.8。
+Sections 4.1 to 4.7 use the `net-bench` echo server. They measure at the Transport Port, `ITransport`. They do not include the provider's checks or the PAL. Section 4.8 includes the Signal API and the real provider.
 
-## 3. 測っていないもの
+## What was not measured
 
-- 実ネットワーク越し、別マシン間、実 ECU（MCU）上の数値
-- 複数クライアント同時・並行 RPC（すべて逐次、未完了 1 件）
-- 長時間安定性、メモリ使用量、CPU 使用率
-- SOME/IP、gRPC（未実装）
-- 損失・遅延を注入した条件での挙動
+- A real network, two machines, or a real ECU microcontroller.
+- Several clients at once, or overlapping RPC calls. Every call is in sequence, with 1 request in flight.
+- Long-run stability, memory use, or CPU use.
+- SOME/IP and gRPC. They are not implemented.
+- Behavior when loss or delay is injected.
 
-## 4. 結果
+## Results
 
 <!-- BEGIN GENERATED -->
-### 4.1 RPC 往復レイテンシ（小メッセージ、protobuf、µs）
+### 4.1 RPC round-trip latency for a small protobuf message, in µs
 
-要求 77 B・応答ほぼ同サイズ。逐次実行（同時に未完了の要求は 1 件）。
+The request is 77 B and the response is about the same size. 1 request is in flight at a time.
 
-| L1 | 経路 | p50 | p90 | p99 | p99.9 | max | 平均 | 往復/s | 失敗 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| zenoh-pico | 直結（Router 0） | 121 | 154 | 215 | 1,204 | 2,179 | 128 | 7,772 | 0 |
-| zenoh-pico | Router 1 段 | 252 | 340 | 612 | 2,591 | 3,294 | 275 | 3,637 | 0 |
-| zenoh-pico | Router 2 段 | 412 | 563 | 1,068 | 2,996 | 4,588 | 442 | 2,262 | 0 |
-| zenoh-pico（inline 送信） | 直結（Router 0） | 87.8 | 113 | 220 | 1,237 | 3,329 | 95.1 | 10,501 | 0 |
-| zenoh-pico（inline 送信） | Router 1 段 | 172 | 219 | 448 | 777 | 2,326 | 183 | 5,457 | 0 |
-| zenoh-pico（inline 送信） | Router 2 段 | 263 | 362 | 586 | 1,440 | 2,828 | 281 | 3,556 | 0 |
-| 素の TCP | 直結（Router 0） | 89.1 | 117 | 264 | 2,070 | 2,985 | 99.3 | 10,049 | 0 |
-| 素の TCP | Router 1 段 | 157 | 192 | 331 | 777 | 2,256 | 162 | 6,167 | 0 |
-| 素の TCP | Router 2 段 | 218 | 271 | 563 | 1,447 | 3,291 | 233 | 4,293 | 0 |
-| MQTT 5 QoS 0 | 直結（Router 0） | 166 | 217 | 379 | 1,329 | 3,274 | 179 | 5,577 | 0 |
-| MQTT 5 QoS 0 | Router 1 段 | 330 | 436 | 772 | 3,067 | 5,255 | 359 | 2,784 | 0 |
-| MQTT 5 QoS 0 | Router 2 段 | 564 | 723 | 1,716 | 4,229 | 7,486 | 612 | 1,633 | 0 |
-| MQTT 5 QoS 1 | 直結（Router 0） | 169 | 205 | 361 | 1,783 | 3,017 | 180 | 5,550 | 0 |
-| MQTT 5 QoS 1 | Router 1 段 | 370 | 477 | 895 | 2,523 | 3,682 | 393 | 2,547 | 0 |
-| MQTT 5 QoS 1 | Router 2 段 | 518 | 698 | 1,213 | 4,066 | 20,945 | 566 | 1,765 | 0 |
+| L1 | path | p50 | p90 | p99 | p99.9 | max | mean | round trips/s | failed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| zenoh-pico | direct (0 routers) | 121 | 154 | 215 | 1,204 | 2,179 | 128 | 7,772 | 0 |
+| zenoh-pico | 1 router | 252 | 340 | 612 | 2,591 | 3,294 | 275 | 3,637 | 0 |
+| zenoh-pico | 2 routers | 412 | 563 | 1,068 | 2,996 | 4,588 | 442 | 2,262 | 0 |
+| zenoh-pico (inline send) | direct (0 routers) | 87.8 | 113 | 220 | 1,237 | 3,329 | 95.1 | 10,501 | 0 |
+| zenoh-pico (inline send) | 1 router | 172 | 219 | 448 | 777 | 2,326 | 183 | 5,457 | 0 |
+| zenoh-pico (inline send) | 2 routers | 263 | 362 | 586 | 1,440 | 2,828 | 281 | 3,556 | 0 |
+| raw TCP | direct (0 routers) | 89.1 | 117 | 264 | 2,070 | 2,985 | 99.3 | 10,049 | 0 |
+| raw TCP | 1 router | 157 | 192 | 331 | 777 | 2,256 | 162 | 6,167 | 0 |
+| raw TCP | 2 routers | 218 | 271 | 563 | 1,447 | 3,291 | 233 | 4,293 | 0 |
+| MQTT 5 QoS 0 | direct (0 routers) | 166 | 217 | 379 | 1,329 | 3,274 | 179 | 5,577 | 0 |
+| MQTT 5 QoS 0 | 1 router | 330 | 436 | 772 | 3,067 | 5,255 | 359 | 2,784 | 0 |
+| MQTT 5 QoS 0 | 2 routers | 564 | 723 | 1,716 | 4,229 | 7,486 | 612 | 1,633 | 0 |
+| MQTT 5 QoS 1 | direct (0 routers) | 169 | 205 | 361 | 1,783 | 3,017 | 180 | 5,550 | 0 |
+| MQTT 5 QoS 1 | 1 router | 370 | 477 | 895 | 2,523 | 3,682 | 393 | 2,547 | 0 |
+| MQTT 5 QoS 1 | 2 routers | 518 | 698 | 1,213 | 4,066 | 20,945 | 566 | 1,765 | 0 |
 
-### 4.2 Router 中継のコスト（RPC p50 の差分、µs）
+### 4.2 Cost of a router relay, as the difference in RPC p50, in µs
 
-1 段あたり = 往復で Router を 2 回通過（要求と応答）＋リンク 1 本ぶんの L1 往復。
+Per router, the round trip passes through the router twice, once for the request and once for the response. It also adds one L1 round trip on one link.
 
-| L1 | 直結 | 1 段 | 2 段 | 1 段目の増分 | 2 段目の増分 | 1 段あたり平均 |
+| L1 | direct | 1 router | 2 routers | added by router 1 | added by router 2 | mean per router |
 |---|---:|---:|---:|---:|---:|---:|
 | zenoh-pico | 121 | 252 | 412 | 131 | 160 | 146 |
-| zenoh-pico（inline 送信） | 87.8 | 172 | 263 | 84.5 | 90.8 | 87.7 |
-| 素の TCP | 89.1 | 157 | 218 | 67.8 | 61.2 | 64.5 |
+| zenoh-pico (inline send) | 87.8 | 172 | 263 | 84.5 | 90.8 | 87.7 |
+| raw TCP | 89.1 | 157 | 218 | 67.8 | 61.2 | 64.5 |
 | MQTT 5 QoS 0 | 166 | 330 | 564 | 165 | 233 | 199 |
 | MQTT 5 QoS 1 | 169 | 370 | 518 | 201 | 148 | 174 |
 
-### 4.3 メッセージサイズの影響（RPC p50 / p99、µs、protobuf、Router 1 段）
+### 4.3 Effect of message size on RPC p50 and p99, in µs, with protobuf and 1 router
 
 | L1 | 77 B | 1,104 B | 16,465 B |
 |---|---:|---:|---:|
 | zenoh-pico | 252 / 612 | 258 / 611 | 440 / 1,077 |
-| zenoh-pico（inline 送信） | 172 / 448 | 175 / 415 | 334 / 728 |
-| 素の TCP | 157 / 331 | 145 / 388 | 193 / 465 |
+| zenoh-pico (inline send) | 172 / 448 | 175 / 415 | 334 / 728 |
+| raw TCP | 157 / 331 | 145 / 388 | 193 / 465 |
 | MQTT 5 QoS 0 | 330 / 772 | 323 / 867 | 407 / 1,023 |
 | MQTT 5 QoS 1 | 370 / 895 | 368 / 797 | 408 / 833 |
 
-### 4.4 コーデックの影響（経路込み、Router 2 段、RPC、µs）
+### 4.4 Effect of the codec on RPC, including the path, through 2 routers, in µs
 
-| L1 | codec | 小: 要求サイズ | 小: p50 | 小: p99 | 大: 要求サイズ | 大: p50 | 大: p99 |
+| L1 | codec | small request | small p50 | small p99 | large request | large p50 | large p99 |
 |---|---|---:|---:|---:|---:|---:|---:|
 | zenoh-pico | protobuf | 77 B | 412 | 1,068 | 1,104 B | 401 | 896 |
 | zenoh-pico | msgpack | 94 B | 364 | 989 | 1,120 B | 367 | 885 |
 | zenoh-pico | json | 386 B | 560 | 1,122 | 1,410 B | 611 | 1,416 |
-| 素の TCP | protobuf | 77 B | 218 | 563 | 1,104 B | 229 | 478 |
-| 素の TCP | msgpack | 94 B | 175 | 368 | 1,120 B | 195 | 526 |
-| 素の TCP | json | 386 B | 356 | 842 | 1,410 B | 430 | 994 |
+| raw TCP | protobuf | 77 B | 218 | 563 | 1,104 B | 229 | 478 |
+| raw TCP | msgpack | 94 B | 175 | 368 | 1,120 B | 195 | 526 |
+| raw TCP | json | 386 B | 356 | 842 | 1,410 B | 430 | 994 |
 | MQTT 5 QoS 0 | protobuf | 77 B | 564 | 1,716 | 1,104 B | 560 | 1,276 |
 | MQTT 5 QoS 0 | msgpack | 94 B | 557 | 1,534 | 1,120 B | 626 | 1,456 |
 | MQTT 5 QoS 0 | json | 386 B | 828 | 1,921 | 1,410 B | 821 | 1,885 |
 
-### 4.5 Pub/Sub の片道遅延分布（1,000 msg/s で送出、66 B、µs）
+### 4.5 One-way pub/sub delay distribution when sending at 1,000 msg/s, 66 B, in µs
 
-| L1 | 経路 | p50 | p90 | p99 | p99.9 | max | 受信 / 送信 | 順序逆転 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| zenoh-pico | 直結（Router 0） | 160 | 227 | 338 | 1,818 | 3,031 | 5,000 / 5,000 | 0 |
-| zenoh-pico | Router 1 段 | 251 | 380 | 556 | 2,619 | 5,435 | 5,000 / 5,000 | 0 |
-| zenoh-pico | Router 2 段 | 320 | 449 | 702 | 5,744 | 7,643 | 5,000 / 5,000 | 0 |
-| zenoh-pico（inline 送信） | 直結（Router 0） | 105 | 165 | 263 | 612 | 708 | 5,000 / 5,000 | 0 |
-| zenoh-pico（inline 送信） | Router 1 段 | 203 | 303 | 466 | 2,597 | 5,169 | 5,000 / 5,000 | 0 |
-| zenoh-pico（inline 送信） | Router 2 段 | 260 | 372 | 555 | 2,618 | 4,701 | 5,000 / 5,000 | 0 |
-| 素の TCP | 直結（Router 0） | 86.8 | 141 | 267 | 2,693 | 16,422 | 5,000 / 5,000 | 0 |
-| 素の TCP | Router 1 段 | 173 | 264 | 381 | 2,305 | 3,085 | 5,000 / 5,000 | 0 |
-| 素の TCP | Router 2 段 | 200 | 306 | 1,063 | 3,828 | 6,236 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 0 | 直結（Router 0） | 198 | 320 | 1,015 | 3,181 | 4,067 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 0 | Router 1 段 | 303 | 446 | 756 | 2,926 | 5,083 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 0 | Router 2 段 | 444 | 592 | 994 | 4,923 | 5,542 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 1 | 直結（Router 0） | 195 | 281 | 428 | 1,961 | 3,158 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 1 | Router 1 段 | 324 | 467 | 688 | 3,269 | 4,595 | 5,000 / 5,000 | 0 |
-| MQTT 5 QoS 1 | Router 2 段 | 436 | 582 | 1,490 | 6,914 | 10,041 | 5,000 / 5,000 | 0 |
+| L1 | path | p50 | p90 | p99 | p99.9 | max | received / sent | reordering |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| zenoh-pico | direct (0 routers) | 160 | 227 | 338 | 1,818 | 3,031 | 5,000 / 5,000 | 0 |
+| zenoh-pico | 1 router | 251 | 380 | 556 | 2,619 | 5,435 | 5,000 / 5,000 | 0 |
+| zenoh-pico | 2 routers | 320 | 449 | 702 | 5,744 | 7,643 | 5,000 / 5,000 | 0 |
+| zenoh-pico (inline send) | direct (0 routers) | 105 | 165 | 263 | 612 | 708 | 5,000 / 5,000 | 0 |
+| zenoh-pico (inline send) | 1 router | 203 | 303 | 466 | 2,597 | 5,169 | 5,000 / 5,000 | 0 |
+| zenoh-pico (inline send) | 2 routers | 260 | 372 | 555 | 2,618 | 4,701 | 5,000 / 5,000 | 0 |
+| raw TCP | direct (0 routers) | 86.8 | 141 | 267 | 2,693 | 16,422 | 5,000 / 5,000 | 0 |
+| raw TCP | 1 router | 173 | 264 | 381 | 2,305 | 3,085 | 5,000 / 5,000 | 0 |
+| raw TCP | 2 routers | 200 | 306 | 1,063 | 3,828 | 6,236 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 0 | direct (0 routers) | 198 | 320 | 1,015 | 3,181 | 4,067 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 0 | 1 router | 303 | 446 | 756 | 2,926 | 5,083 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 0 | 2 routers | 444 | 592 | 994 | 4,923 | 5,542 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 1 | direct (0 routers) | 195 | 281 | 428 | 1,961 | 3,158 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 1 | 1 router | 324 | 467 | 688 | 3,269 | 4,595 | 5,000 / 5,000 | 0 |
+| MQTT 5 QoS 1 | 2 routers | 436 | 582 | 1,490 | 6,914 | 10,041 | 5,000 / 5,000 | 0 |
 
-### 4.6 Pub/Sub スループット（無制限送出、66 B）
+### 4.6 Pub/sub throughput with an unlimited send, 66 B
 
-受信側で観測した到着レートと欠落。遅延 p50 は送出が受信より速いぶんの滞留（キュー待ち）を含む。
+The receiver records the arrival rate and the loss. The p50 delay includes queue time when sending is faster than receiving.
 
-| L1 | 経路 | 受信 msg/s | 受信 / 送出 | 欠落 | 遅延 p50 |
-|---|---|---:|---:|---:|---:|
-| zenoh-pico | 直結（Router 0） | 385,033 | 100,000 / 100,000 | 0.0 % | 0.7 ms |
-| zenoh-pico | Router 1 段 | 349,785 | 100,000 / 100,000 | 0.0 % | 39.8 ms |
-| zenoh-pico | Router 2 段 | 256,604 | 100,000 / 100,000 | 0.0 % | 62.6 ms |
-| zenoh-pico（inline 送信） | 直結（Router 0） | 974,183 | 100,000 / 100,000 | 0.0 % | 7.7 ms |
-| zenoh-pico（inline 送信） | Router 1 段 | 207,801 | 100,000 / 100,000 | 0.0 % | 205.9 ms |
-| zenoh-pico（inline 送信） | Router 2 段 | 180,232 | 100,000 / 100,000 | 0.0 % | 166.6 ms |
-| 素の TCP | 直結（Router 0） | 906,080 | 100,000 / 100,000 | 0.0 % | 29.0 ms |
-| 素の TCP | Router 1 段 | 538,692 | 100,000 / 100,000 | 0.0 % | 30.7 ms |
-| 素の TCP | Router 2 段 | 217,605 | 100,000 / 100,000 | 0.0 % | 132.0 ms |
-| MQTT 5 QoS 0 | 直結（Router 0） | 211,488 | 100,000 / 100,000 | 0.0 % | 184.8 ms |
-| MQTT 5 QoS 0 | Router 1 段 | 79,050 | 100,000 / 100,000 | 0.0 % | 513.7 ms |
-| MQTT 5 QoS 0 | Router 2 段 | 46,835 | 100,000 / 100,000 | 0.0 % | 1,104.9 ms |
-| MQTT 5 QoS 1 | 直結（Router 0） | 35,284 | 85,543 / 100,000 | 14.5 % | 1,015.2 ms |
-| MQTT 5 QoS 1 | Router 1 段 | 23,192 | 83,316 / 100,000 | 16.7 % | 1,791.3 ms |
-| MQTT 5 QoS 1 | Router 2 段 | 13,999 | 91,389 / 100,000 | 8.6 % | 3,165.2 ms |
+| L1 | path | received msg/s | received / sent | loss | delay p50 |
+|---|---:|---:|---:|---:|---:|
+| zenoh-pico | direct (0 routers) | 385,033 | 100,000 / 100,000 | 0.0 % | 0.7 ms |
+| zenoh-pico | 1 router | 349,785 | 100,000 / 100,000 | 0.0 % | 39.8 ms |
+| zenoh-pico | 2 routers | 256,604 | 100,000 / 100,000 | 0.0 % | 62.6 ms |
+| zenoh-pico (inline send) | direct (0 routers) | 974,183 | 100,000 / 100,000 | 0.0 % | 7.7 ms |
+| zenoh-pico (inline send) | 1 router | 207,801 | 100,000 / 100,000 | 0.0 % | 205.9 ms |
+| zenoh-pico (inline send) | 2 routers | 180,232 | 100,000 / 100,000 | 0.0 % | 166.6 ms |
+| raw TCP | direct (0 routers) | 906,080 | 100,000 / 100,000 | 0.0 % | 29.0 ms |
+| raw TCP | 1 router | 538,692 | 100,000 / 100,000 | 0.0 % | 30.7 ms |
+| raw TCP | 2 routers | 217,605 | 100,000 / 100,000 | 0.0 % | 132.0 ms |
+| MQTT 5 QoS 0 | direct (0 routers) | 211,488 | 100,000 / 100,000 | 0.0 % | 184.8 ms |
+| MQTT 5 QoS 0 | 1 router | 79,050 | 100,000 / 100,000 | 0.0 % | 513.7 ms |
+| MQTT 5 QoS 0 | 2 routers | 46,835 | 100,000 / 100,000 | 0.0 % | 1,104.9 ms |
+| MQTT 5 QoS 1 | direct (0 routers) | 35,284 | 85,543 / 100,000 | 14.5 % | 1,015.2 ms |
+| MQTT 5 QoS 1 | 1 router | 23,192 | 83,316 / 100,000 | 16.7 % | 1,791.3 ms |
+| MQTT 5 QoS 1 | 2 routers | 13,999 | 91,389 / 100,000 | 8.6 % | 3,165.2 ms |
 
-### 4.7 起動時間（リンク確立まで、ms）
+### 4.7 Startup time until the link is up, in ms
 
-起動済みの Router にクライアントが接続し、ハンドシェイク完了（WaitReady）までと、最初の RPC 成功まで。
+The client connects to a router that is already up. One column is the time until the handshake finishes (WaitReady). The other is the time until the first RPC succeeds.
 
-| L1 | 試行 | リンク確立 中央値 | 最小 | 最大 | 初回 RPC 成功 中央値 |
+| L1 | trials | link up, median | min | max | first successful RPC, median |
 |---|---:|---:|---:|---:|---:|
 | zenoh-pico | 10 | 621 | 541 | 714 | 622 |
-| 素の TCP | 10 | 75 | 50 | 151 | 76 |
+| raw TCP | 10 | 75 | 50 | 151 | 76 |
 | MQTT 5 QoS 0 | 10 | 50 | 50 | 51 | 51 |
 
-### 4.8 実スタックでの照合（Signal API 経由、µs）
+### 4.8 Check against the real stack, through the Signal API, in µs
 
-プラント＋Router 4＋Zone ECU 5 を起動し、hpc-app と同じ立場のノードから SignalClient で実 ECU を呼ぶ。
+The run starts the plant, 4 routers, and 5 zone ECUs. A node in the same role as hpc-app calls a real ECU through SignalClient.
 
-| L1 | 操作 | Signal | Owner | Router 段数 | p50 | p90 | p99 | max | 失敗 |
+| L1 | operation | Signal | Owner | routers | p50 | p90 | p99 | max | failed |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|
 | zenoh-pico | GetCurrent | TraveledDistance | central-ecu | 1 | 256 | 353 | 652 | 2,460 | 0 |
 | zenoh-pico | GetCurrent | Speed | chassis-ecu | 2 | 408 | 562 | 884 | 3,431 | 0 |
 | zenoh-pico | GetCurrent | Powertrain.FuelSystem.Level | rear-ecu | 2 | 404 | 589 | 1,316 | 3,505 | 0 |
 | zenoh-pico | SetTarget | Cabin.HVAC.FanSpeed | central-ecu | 1 | 271 | 362 | 632 | 2,457 | 0 |
 | zenoh-pico | SetTarget | Body.Lights.Taillights | rear-ecu | 2 | 377 | 480 | 761 | 1,514 | 0 |
-| 素の TCP | GetCurrent | TraveledDistance | central-ecu | 1 | 148 | 187 | 334 | 1,496 | 0 |
-| 素の TCP | GetCurrent | Speed | chassis-ecu | 2 | 180 | 254 | 484 | 11,140 | 0 |
-| 素の TCP | GetCurrent | Powertrain.FuelSystem.Level | rear-ecu | 2 | 214 | 278 | 652 | 8,295 | 0 |
-| 素の TCP | SetTarget | Cabin.HVAC.FanSpeed | central-ecu | 1 | 141 | 196 | 349 | 2,532 | 0 |
-| 素の TCP | SetTarget | Body.Lights.Taillights | rear-ecu | 2 | 206 | 257 | 410 | 1,717 | 0 |
+| raw TCP | GetCurrent | TraveledDistance | central-ecu | 1 | 148 | 187 | 334 | 1,496 | 0 |
+| raw TCP | GetCurrent | Speed | chassis-ecu | 2 | 180 | 254 | 484 | 11,140 | 0 |
+| raw TCP | GetCurrent | Powertrain.FuelSystem.Level | rear-ecu | 2 | 214 | 278 | 652 | 8,295 | 0 |
+| raw TCP | SetTarget | Cabin.HVAC.FanSpeed | central-ecu | 1 | 141 | 196 | 349 | 2,532 | 0 |
+| raw TCP | SetTarget | Body.Lights.Taillights | rear-ecu | 2 | 206 | 257 | 410 | 1,717 | 0 |
 | MQTT 5 QoS 0 | GetCurrent | TraveledDistance | central-ecu | 1 | 344 | 452 | 771 | 2,409 | 0 |
 | MQTT 5 QoS 0 | GetCurrent | Speed | chassis-ecu | 2 | 584 | 762 | 1,163 | 4,929 | 0 |
 | MQTT 5 QoS 0 | GetCurrent | Powertrain.FuelSystem.Level | rear-ecu | 2 | 558 | 748 | 1,298 | 5,071 | 0 |
@@ -188,240 +174,147 @@ L1 の変種は 5 つ：zenoh-pico（既定＝専用送信スレッド）、zeno
 | MQTT 5 QoS 0 | SetTarget | Body.Lights.Taillights | rear-ecu | 2 | 619 | 811 | 1,186 | 3,864 | 0 |
 <!-- END GENERATED -->
 
-## 5. 読み取り
+## How to read the results
 
-以下は上の表からの読み取りで、§1 の前提（同一マシン、2 vCPU、各 1 回実行）の
-範囲でのみ成り立つ。
+The readings below use the tables above. They hold only inside the preconditions. That means one machine, 2 vCPUs, and one run per case.
 
-**RPC（4.1、4.8）**
-- どの L1 でも、Router 2 段を通す RPC の p50 は 1 ms 未満（素の TCP 218 µs、
-  zenoh-pico 412 µs、MQTT 5 QoS 0 564 µs）。p99 は 0.6〜1.7 ms。
-- 素の TCP が全経路で最も速い。MQTT は各ホップがブローカーを経由する
-  （プロセス間の受け渡しが 1 回増える）ぶん、TCP の約 1.9〜2.6 倍。
-- 実スタック（4.8）の値はエコーサーバー（4.1）と同じ水準で、Router 段数に対する
-  傾向も一致する（例：TCP の 2 段は 4.1 で 218 µs、実 ECU の GetCurrent で
-  180〜214 µs）。Provider の検証や PAL 呼び出しは、この粒度では経路コストに
-  埋もれている。SetTarget と GetCurrent の差もほぼない（SetTarget の応答は
-  受理の通知であり、物理到達を待たないため）。
+### RPC, sections 4.1 and 4.8
 
-**Router 中継（4.2）**
-- Router 1 段あたりの増分（RPC 往復、p50）は、素の TCP で約 65 µs、
-  zenoh-pico inline で約 88 µs、zenoh-pico（既定）で約 146 µs、MQTT で
-  約 170〜200 µs。この増分には Router の処理（復号→経路表引き→再符号化）と、
-  増えたリンク 1 本ぶんの L1 往復の両方が入っている。L1 によって増分が 3 倍
-  違うので、支配的なのは Router のロジックではなく L1 とスレッド間の受け渡し。
+- On every L1, RPC through 2 routers has a p50 under 1 ms. raw TCP is 218 µs, zenoh-pico is 412 µs, and MQTT 5 QoS 0 is 564 µs. p99 is 0.6 ms to 1.7 ms.
+- raw TCP is the fastest on every path. MQTT is about 1.9 to 2.6 times raw TCP. Each MQTT hop goes through the broker, so the message is handed between processes one more time.
+- The real stack in section 4.8 sits at the same level as the echo server in section 4.1. The trend against router count matches. One example is raw TCP through 2 routers, 218 µs in section 4.1, and 180 µs to 214 µs for `GetCurrent` on a real ECU. At this resolution, the provider's checks and the PAL calls are buried in the path cost. `SetTarget` and `GetCurrent` are almost the same. The `SetTarget` response is an acceptance notice. It does not wait for the physical actuator.
 
-**zenoh-pico の送信スレッド化のコスト（4.1 の zenoh-pico と inline の差）**
-- 送信を専用スレッドに渡す既定方式は、inline に比べて p50 が直結で約 33 µs、
-  2 段で約 150 µs 遅い（2 段で 1.6 倍）。受け渡しのたびにスレッドの起床が
-  入るためで、コア数が少ない本環境では大きめに出ているとみられる。
-  これは堅牢性（相手断で Router が止まらない）との引き換えで、判断の経緯は
-  `docs/l1-swap.md` §5。性能を優先するなら `POC_ZENOH_INLINE_SEND=1` で
-  従来方式に戻せる。
+### Router relay, section 4.2
 
-**メッセージサイズ（4.3）**
-- 77 B と約 1.1 KB の差は誤差の範囲。約 16 KB では p50 が TCP で約 +40 µs、
-  MQTT で約 +40〜80 µs、zenoh-pico で約 +160〜190 µs。zenoh-pico は
-  2,048 B のバッチを超えるとフラグメント化するぶんが乗る。
-- Signal の更新メッセージは 100 B 前後なので、現状のカタログではサイズは
-  支配要因にならない。
+- The added p50 per router, for an RPC round trip, is about 65 µs on raw TCP and about 88 µs on zenoh-pico inline. Default zenoh-pico is about 146 µs. MQTT is about 170 µs to 200 µs. That increment includes both the router's work, which is decode, a routing-table lookup, and encode, and one extra L1 round trip on the added link. The increment differs by about 3 times across L1s, so the dominant cost is the L1 and the handoff between threads, not the router logic.
 
-**コーデック（4.4）**
-- 経路を通すと、JSON は protobuf より p50 で約 36〜63 % 遅い（zenoh-pico
-  412→560 µs、TCP 218→356 µs、MQTT 564→828 µs）。サイズが 5 倍（77→386 B）に
-  なることと、符号化・復号が Router の段数ぶん繰り返されることの両方が効く。
-- msgpack は protobuf と同等か、やや速く出た（zenoh-pico 364 対 412 µs、
-  TCP 175 対 218 µs、MQTT は 557 対 564 µs で差なし）。各 1 回の実行であり、
-  この差が再現するかは未確認。少なくとも「protobuf が明確に有利」という
-  結果ではない。サイズは protobuf 77 B に対し msgpack 94 B。
+### Cost of the zenoh-pico send thread, from section 4.1
 
-**Pub/Sub（4.5、4.6）**
-- 1,000 msg/s の定常負荷では全 L1・全経路で欠落・順序逆転なし。片道 p50 は
-  2 段で 200〜450 µs。
-- 無制限送出では、素の TCP と zenoh-pico は 100,000 件を欠落なく運んだ
-  （送信側をブロックする背圧が効く）。MQTT QoS 0 も欠落はなかったが、
-  到着レートは 2 段で約 4.7 万 msg/s まで下がり、滞留による遅延が 1 秒を超える。
-- **MQTT QoS 1 は無制限送出で 8.6〜16.7 % を欠落した。** QoS 1 は「少なくとも
-  1 回」の保証だが、ブローカー側の送信待ちキューが溢れると捨てられる
-  （mosquitto の `max_queued_messages` 既定値 1000 に当たったとみられるが、
-  設定を変えての確認はしていない）。過負荷時の挙動は QoS の名前から
-  期待されるものと違うので、MQTT を使うならブローカー設定込みで評価が要る。
-- 4.6 の「受信 msg/s」は 2 vCPU を送信・中継・受信が取り合う中での値で、
-  ケース間のばらつきが大きい（zenoh-pico の既定と inline の逆転など）。
-  桁の目安として読むこと。
+- The default path, which hands the send to a dedicated thread, is slower than inline. p50 is about 33 µs slower on the direct path and about 150 µs slower through 2 routers, which is 1.6 times. Each handoff wakes a thread. This machine has few cores, so the gap is likely larger here than on a machine with more cores. The trade is robustness. A peer that drops does not stop the router. The decision is in [docs/l1-swap.md](docs/l1-swap.md) section 5. To prefer the old method, set `POC_ZENOH_INLINE_SEND=1`.
 
-**起動時間（4.7）**
-- リンク確立は MQTT 約 50 ms、素の TCP 約 75 ms、zenoh-pico 約 620 ms。
-  WaitReady が 50 ms 周期でポーリングしているので 50 ms が下限で、MQTT と
-  TCP の値はほぼその量子化を見ている。zenoh-pico の約 0.6 秒はセッションの
-  オープンにかかる時間。
-- デモ全体の起動（`run-demo.sh` の固定 sleep 計 10 秒）は L1 に関係なく
-  スクリプト側の待ちが支配的で、今回は詰めていない。
+### Message size, section 4.3
 
-## 6. 再現方法
+- The gap between 77 B and about 1.1 KB is inside the noise. At about 16 KB, p50 rises by about 40 µs on raw TCP and by about 40 µs to 80 µs on MQTT. On zenoh-pico it rises by about 160 µs to 190 µs. zenoh-pico fragments a batch once it passes 2,048 B, and that cost is included.
+- A signal update is about 100 B. On the current catalog, size is not the dominant cost.
+
+### Codec, section 4.4
+
+- Through the path, JSON is about 36% to 63% slower than protobuf at p50. zenoh-pico goes from 412 µs to 560 µs, raw TCP from 218 µs to 356 µs, and MQTT from 564 µs to 828 µs. Two things both contribute. The size grows by 5 times, from 77 B to 386 B. Encode and decode repeat once per router.
+- msgpack came out equal to protobuf, or a bit faster. zenoh-pico was 364 µs against 412 µs, raw TCP was 175 µs against 218 µs, and MQTT was 557 µs against 564 µs, which is no difference. Each pair is one run. Whether the gap repeats is not known. The result is not "protobuf is clearly faster". The size is 77 B for protobuf and 94 B for msgpack.
+
+### Pub/sub, sections 4.5 and 4.6
+
+- At a steady 1,000 msg/s, every L1 and every path had no loss and no reordering. One-way p50 through 2 routers is 200 µs to 450 µs.
+- With an unlimited send, raw TCP and zenoh-pico carried all 100,000 messages. Backpressure blocks the sender. MQTT QoS 0 also had no loss, but the arrival rate fell to about 47,000 msg/s through 2 routers, and the delay from queueing passed 1 second.
+- MQTT QoS 1 lost 8.6% to 16.7% on the unlimited send. QoS 1 promises at least one delivery, but the broker drops a message when its outbound queue overflows. That matches mosquitto's default `max_queued_messages` of 1000. The match was not checked by changing the setting. The overload behavior is not what the QoS name suggests. If you use MQTT, measure it with the broker settings included.
+- "received msg/s" in section 4.6 is the rate while send, relay, and receive share 2 vCPUs. The spread between cases is large. Default zenoh-pico and inline even swap order. Read it as an order of magnitude.
+
+### Startup time, section 4.7
+
+- Time to bring the link up is about 50 ms for MQTT, about 75 ms for raw TCP, and about 620 ms for zenoh-pico. `WaitReady` polls every 50 ms, so 50 ms is the floor. The MQTT and raw TCP values are mostly that quantization. The zenoh-pico value, about 0.6 seconds, is the time to open the session.
+- Startup of the whole demo is the fixed sleeps in `run-demo.sh`, which add up to 10 seconds. That wait dominates for every L1. This round did not tighten it.
+
+## How to reproduce the results
 
 ```sh
 cmake --build build -j4
-scripts/run-net-bench.sh                 # 約 15 分。docs/perf-results.jsonl を上書き
-scripts/perf-report.py                   # §4 の表を再生成
-VARIANTS=tcp scripts/run-net-bench.sh /tmp/tcp.jsonl   # 一部の L1 だけ
+scripts/run-net-bench.sh                 # about 15 minutes, overwrites docs/perf-results.jsonl
+scripts/perf-report.py                   # regenerates the tables in Results
+VARIANTS=tcp scripts/run-net-bench.sh /tmp/tcp.jsonl   # one L1 only
 ```
 
-本書の §4 は 2026-12-04 の実行結果。zenoh-pico（既定）の行だけは、送信キューを
-「溢れたら捨てる」から「背圧をかける」に直した後で取り直した別実行の値である
-（直す前は無制限送出で 50〜87 % を欠落していた。他の L1 の行は最初の実行のまま）。
+Results is the run from 2026-12-04. Only the default zenoh-pico rows were measured again, after the send queue changed from drop-on-overflow to backpressure. Before that change, the unlimited send lost 50% to 87%. The rows for the other L1s are still the first run.
 
-## 最適化の前後比較（zenoh-pico 送信スレッドのハンドオフ）
+## Before and after the zenoh-pico send-thread handoff
 
-基準コミット `522ce2c` と変更後のツリーを、同じ測定で比べた。集計は
-`docs/perf-compare.json`、生データは `docs/perf-compare/` にある。
+The baseline commit is `522ce2c`. The same measurement was run on that commit and on the changed tree. The summary is `docs/perf-compare.json`. The raw data is under `docs/perf-compare/`.
 
-ここから下は追記であり、これより前の本文、見出し、測定値は変えていない。
-以下の「結果」は、見出し「4. 結果」の内容を指す。
+The text below is an addendum. It does not change the measurements in the sections above. In this addendum, Results means the section headed "Results".
 
-### 前後比較の前提条件
+### Preconditions for the before and after comparison
 
-「結果」の測定とは前提条件が違う。以下の絶対値を「結果」の値と比べてはならない。
+These preconditions differ from Results. Do not compare the absolute values below with the values in Results.
 
-- マシンは 4 vCPU の VM（AMD EPYC 9D25、メモリ 7.7 GB、Linux 7.0.0-44、コンテナ内）。
-  「結果」の測定は 2 vCPU の Intel Xeon、Linux 6.18 で実施した。
-- 他の処理：マシンを測定専用にはできなかった。同じ VM で別の作業（ビルドと短い測定）が
-  並行していた時間帯がある。各実行の直後の 1 分間 loadavg は 0.23〜2.09 だった
-  （`docs/perf-compare/conditions.txt`）。
-- 測定方法：`scripts/run-net-bench.sh` を変更せずに使った。基準のビルドと変更後の
-  ビルドを 7 回ずつ交互に実行した（`scripts/run-perf-compare.sh`）。奇数回は
-  基準が先、偶数回は変更後が先である。「結果」は各ケース 1 回の実行だった。
-- 主な比較の対象の L1 は zenoh-pico（既定の専用送信スレッド）と raw TCP に限った
-  （`VARIANTS="zenoh tcp"`）。サンプル数、メッセージ、トポロジー、`configs/bench` は
-  「結果」と同じである。
-- 比べる値は RPC p50（要求 77 B、protobuf、5,000 回）の 7 回の中央値。
-  除外した実行は無い。判定は中央値の変化が 10 % 以上なら「改善」または「悪化」、
-  10 % 未満なら「変化なし」とした。
-- ビルドは両方とも GCC 13.3.0、Release、zenoh-pico `60306bc`。
+- The machine is a 4 vCPU VM, an AMD EPYC 9D25, with 7.7 GB of memory, Linux 7.0.0-44, inside a container. Results used a 2 vCPU Intel Xeon on Linux 6.18.
+- The machine was not reserved for the measurement. Other work on the same VM, builds and short measurements, overlapped some of the time. The 1-minute load average just after each run was 0.23 to 2.09 (`docs/perf-compare/conditions.txt`).
+- The method used `scripts/run-net-bench.sh` unchanged. The baseline build and the changed build ran 7 times each, alternating (`scripts/run-perf-compare.sh`). Odd runs started with the baseline. Even runs started with the changed build. Results was one run per case.
+- The L1s in the main comparison are default zenoh-pico, the dedicated send thread, and raw TCP (`VARIANTS="zenoh tcp"`). The sample count, the messages, the topology, and `configs/bench` match Results.
+- The compared value is the median of 7 runs of RPC p50, for a 77 B protobuf request, over 5,000 calls. No run was excluded. A median change of 10% or more is improved or regressed. Under 10% is no change.
+- Both builds are GCC 13.3.0, Release, zenoh-pico `60306bc`.
 
-### 変更の内容
+### What the change does
 
-残した変更は `transport-l1/src/zenoh_link.cpp` の 1 件だけである。送信スレッドは、
-キューが空になっても直ちに条件変数で待機しない。最大 200 µs の間、CPU を譲りながら
-キュー長をポーリングし、その間にフレームが来なければ条件変数で待機する。RPC では次のフレームが
-1 往復後に来るので、送信スレッドは待機に入る前に次のフレームを受け取れる。この結果、
-フレームごとのスレッドの起床が要らなくなる。
+The only change that was kept is in `transport-l1/src/zenoh_link.cpp`. When the queue is empty, the send thread does not wait on the condition variable immediately. For up to 200 µs it polls the queue length and yields the CPU. If no frame arrives in that window, it then waits on the condition variable. On RPC the next frame arrives after one round trip, so the send thread can take that frame before it waits. A wakeup per frame is no longer required.
 
-次の動作は変えていない。
+The following behavior is unchanged.
 
-- 送信は専用スレッドが行い、フレームを 1 件ずつキューの順に `z_put` へ渡す。
-  まとめ送りはしていないので、順序の入れ替わりと取りこぼしは増えない。
-- 2 秒の停滞を検知したら、そのリンクだけを断にする。
-- 終了時に、固まったセッションを放棄する。
-- キューが満杯なら、呼び出し側に背圧をかける。
-- 接続後に断になったら、送信を破棄する。
-- 送信方式の既定は専用送信スレッドのままである。
+- A dedicated thread still sends. It passes frames one by one, in queue order, to `z_put`. It does not batch them, so reordering and dropped frames do not increase.
+- If a link stalls for 2 seconds, that link alone is marked down.
+- On exit, a stuck session is abandoned.
+- A full queue applies backpressure to the caller.
+- After a link has connected and then dropped, sends on it are discarded.
+- The default send method is still the dedicated send thread.
 
-### RPC p50 の前後比較（µs、7 回の中央値）
+### RPC p50 before and after, in µs, median of 7 runs
 
-| L1 | パス | 変更前 | 変更後 | 変化 | 判定 | 変更前の範囲 | 変更後の範囲 |
+| L1 | path | before | after | change | verdict | before range | after range |
 |---|---|---|---|---|---|---|---|
-| zenoh-pico | 直結 | 42.1 | 32.5 | −22.8 % | 改善 | 40.9〜55.8 | 30.0〜34.6 |
-| zenoh-pico | Router 1 段 | 78.6 | 58.3 | −25.8 % | 改善 | 77.0〜87.5 | 55.6〜72.1 |
-| zenoh-pico | Router 2 段 | 122.2 | 89.4 | −26.8 % | 改善 | 119.3〜164.4 | 83.9〜93.8 |
-| raw TCP | 直結 | 26.8 | 25.4 | −5.2 % | 変化なし | 22.1〜29.3 | 25.3〜29.2 |
-| raw TCP | Router 1 段 | 48.7 | 48.0 | −1.4 % | 変化なし | 44.9〜52.5 | 46.6〜64.8 |
-| raw TCP | Router 2 段 | 72.7 | 74.6 | +2.6 % | 変化なし | 63.5〜103.2 | 69.1〜76.5 |
+| zenoh-pico | direct | 42.1 | 32.5 | -22.8% | improved | 40.9 to 55.8 | 30.0 to 34.6 |
+| zenoh-pico | 1 router | 78.6 | 58.3 | -25.8% | improved | 77.0 to 87.5 | 55.6 to 72.1 |
+| zenoh-pico | 2 routers | 122.2 | 89.4 | -26.8% | improved | 119.3 to 164.4 | 83.9 to 93.8 |
+| raw TCP | direct | 26.8 | 25.4 | -5.2% | no change | 22.1 to 29.3 | 25.3 to 29.2 |
+| raw TCP | 1 router | 48.7 | 48.0 | -1.4% | no change | 44.9 to 52.5 | 46.6 to 64.8 |
+| raw TCP | 2 routers | 72.7 | 74.6 | +2.6% | no change | 63.5 to 103.2 | 69.1 to 76.5 |
 
-Router 1 段あたりの増分は（Router 2 段 − 直結）÷ 2 で求めた。
+The increment per router is (2 routers minus direct) divided by 2.
 
-| L1 | 変更前 | 変更後 |
+| L1 | before | after |
 |---|---|---|
 | zenoh-pico | 40.0 | 28.5 |
 | raw TCP | 23.0 | 24.6 |
 
-- zenoh-pico（既定）は直結、Router 1 段、Router 2 段のすべてで「改善」の判定になった。
-  どのパスでも、変更後の 7 回の最大値が変更前の 7 回の最小値を下回る。
-  Router 1 段あたりの増分は約 40 µs から約 28 µs になった。
-- 改善の幅（−22.8 %、−25.8 %、−26.8 %）は、この 7 回の中央値での値である。
-  変更前の直結は実行ごとに 40.9〜55.8 µs と開きがあるので、別の機会に測ると
-  幅は変わりうる。特に直結は絶対値が小さく、数 µs の差で変化率が大きく動く。
-  幅そのものを保証値として扱ってはならない。
-- 実際に、検証用の A/B 測定では幅が動いた。この測定は同じマシンで、同じ基準と
-  変更後のビルドを RPC 5,000 回のフルカウントで 7 回ずつ交互に実行するもので、2 回実施された。
-  zenoh-pico（既定）の変化は、直結が −10.0 % と −24.9 %、Router 1 段が −33.0 % と
-  −26.9 %、Router 2 段が −26.1 % と −19.3 % だった。向きは 2 回とも上の表と同じである。
-  直結の幅は上の表の −22.8 % より小さい回があるので、直結の改善は
-  約 10〜25 % の範囲として読むこと。この A/B 測定の生データは本リポジトリに無い。
-- raw TCP は 3 つのパスとも変化なしである。zenoh-pico の送信スレッドだけを
-  変えたので、raw TCP が変わらないのは想定どおりである。Router 2 段の +2.6 % は
-  実行ごとの範囲（変更前 63.5〜103.2 µs）に収まる。
-- raw TCP の直結は、実行ごとに p50 が約 25 µs の実行と約 28 µs 以上の実行に分かれる。
-  約 28 µs 以上の実行は、基準のビルドにも変更後のビルドにもあり、変更の影響ではない。
-  基準と変更後のビルドで直結の RPC を 12 回ずつ交互に測定すると、
-  約 28 µs 以上の実行が基準に 7 回、変更後に 5 回あった
-  （`docs/perf-compare/tcp-direct-check.jsonl`）。この測定も本測定と同じ 5,000 回の
-  フルカウントで、全 24 件が `n` = 5000、`failed` = 0 である。この測定の中央値は、基準が
-  28.0 µs、変更後が 25.8 µs である。サーバーとクライアントを固定する CPU の
-  組み合わせで p50 が変わったので、原因をプロセスの CPU 配置と推定する。
-  7 回の中央値は約 28 µs 以上の実行の回数に応じて約 12 % 動き、検証用の
-  A/B 測定でも raw TCP の直結が +11.8 % と +12.3 % になった回がある。
-- 確認したのは p50 だけである。p99 以上は実行ごとの差が大きく、比べていない。
+- Default zenoh-pico is improved on direct, on 1 router, and on 2 routers. On every path, the maximum of the 7 runs after the change is below the minimum of the 7 runs before it. The increment per router went from about 40 µs to about 28 µs.
+- The widths, -22.8%, -25.8%, and -26.8%, are the medians of these 7 runs. Before the change, direct ranged from 40.9 µs to 55.8 µs across runs, so another occasion can move the width. Direct is a small absolute value, and a few microseconds moves the percent a lot. Do not treat the width itself as a guaranteed figure.
+- A check measurement did move the width. It used the same machine and the same two builds. Each build ran the full count of 5,000 RPC calls, 7 times, alternating. The check was done twice. Default zenoh-pico changed by -10.0% and -24.9% on direct, by -33.0% and -26.9% on 1 router, and by -26.1% and -19.3% on 2 routers. The sign matched the table both times. Some direct runs were smaller than the table's -22.8%, so read the direct improvement as about 10% to 25%. The raw data for this check is not in the repository.
+- raw TCP is no change on all 3 paths. Only the zenoh-pico send thread changed, so an unchanged raw TCP result is what the setup predicts. The +2.6% on 2 routers sits inside the per-run range, which was 63.5 µs to 103.2 µs before the change.
+- raw TCP direct splits into runs near 25 µs and runs at about 28 µs or above. Runs at about 28 µs or above appear on the baseline build and on the changed build. They are not an effect of the change. Each build had 12 alternating direct RPC measurements, at the same full count of 5,000. 7 of the high runs were on the baseline and 5 were on the changed build (`docs/perf-compare/tcp-direct-check.jsonl`). All 24 rows have `n` = 5000 and `failed` = 0. The medians of that check are 28.0 µs for the baseline and 25.8 µs for the changed build. p50 changed with the CPU pair the server and the client were pinned to, so the cause is taken to be process placement on CPUs. The median of 7 moves by about 12% with the count of runs at about 28 µs or above. The check measurement also saw raw TCP direct at +11.8% and +12.3%.
+- Only p50 was compared. p99 and above vary too much from run to run, and they were not compared.
 
-### zenoh-pico inline の前後比較（µs、7 回の中央値）
+### zenoh-pico inline before and after, in µs, median of 7 runs
 
-zenoh-pico inline（`POC_ZENOH_INLINE_SEND=1`）も、同じ方法で 7 回ずつ交互に測定した
-（`VARIANTS=zenoh-inline`）。集計は `docs/perf-compare/inline/compare.json`、生データは
-`docs/perf-compare/inline/` にある。inline は送信スレッドを起動しないので、
-変更したコードを実行しない。変更が影響しないはずのパスで、測定のばらつきを確認できる。
+zenoh-pico inline (`POC_ZENOH_INLINE_SEND=1`) was measured the same way, 7 alternating runs (`VARIANTS=zenoh-inline`). The summary is `docs/perf-compare/inline/compare.json`. The raw data is under `docs/perf-compare/inline/`. Inline does not start the send thread, so it does not run the changed code. A path the change should not affect shows the measurement scatter.
 
-| パス | 変更前 | 変更後 | 変化 | 判定 | 変更前の範囲 | 変更後の範囲 |
+| path | before | after | change | verdict | before range | after range |
 |---|---|---|---|---|---|---|
-| 直結 | 27.5 | 31.6 | +14.9 % | 悪化 | 27.0〜31.3 | 27.5〜54.8 |
-| Router 1 段 | 57.2 | 51.9 | −9.3 % | 変化なし | 53.4〜103.0 | 51.5〜58.5 |
-| Router 2 段 | 85.6 | 85.3 | −0.4 % | 変化なし | 80.3〜92.9 | 80.6〜108.6 |
+| direct | 27.5 | 31.6 | +14.9% | regressed | 27.0 to 31.3 | 27.5 to 54.8 |
+| 1 router | 57.2 | 51.9 | -9.3% | no change | 53.4 to 103.0 | 51.5 to 58.5 |
+| 2 routers | 85.6 | 85.3 | -0.4% | no change | 80.3 to 92.9 | 80.6 to 108.6 |
 
-- 直結は判定の規則どおりなら「悪化」であり、この結果をそのまま記録する。
-  ただし、変更の影響とは判断していない。inline では変更したコードを
-  実行しないためである。p50 が変更前も変更後も約 27 µs と約 31 µs の 2 つの値に
-  集まり、約 31 µs 以上の実行が変更前に 7 回中 2 回、変更後に 7 回中 4 回あった。
-  この回数の差で中央値の差が決まった。
-- 直結では、7 回の中央値でも約 4 µs（約 15 %）の差が変更と無関係に出る。
-  zenoh-pico（既定）の直結の改善幅（42.1 µs から 32.5 µs）を、この差を含めて
-  読む必要がある。
-- inline の測定は 2 回実施し、上の表に 2 回目の値を載せた。2 回目では測定用の
-  ロックを取って実行し、失敗が無かった。
-- 1 回目の測定は全体を破棄した。42 件のうち 1 件で RPC が失敗し、別の 2 件で
-  結果の行が欠けたためである。変更前と変更後の両方に失敗と欠測があった。
-  原因を確認できていない。別の作業が同じポートで同時に測定していた可能性がある。
-  生データを `docs/perf-compare/inline-discarded/` に残した。
+- By the verdict rule, direct is regressed, and that result is recorded as measured. It is not judged to be an effect of the change. Inline does not run the changed code. p50 clustered near 27 µs and near 31 µs both before and after. Runs at about 31 µs or above were 2 of 7 before and 4 of 7 after. That difference in count set the difference in the median.
+- On direct, the median of 7 can differ by about 4 µs, about 15%, with no relation to the change. Read the default zenoh-pico direct improvement, from 42.1 µs to 32.5 µs, with that gap included.
+- The inline measurement was run twice. The table shows the second run. That run took a measurement lock, and it had no failures.
+- The first run was discarded as a whole. 1 of 42 rows had a failed RPC, and 2 other rows were missing a result line. Failures and missing rows happened both before and after. The cause was not identified. Other work may have been measuring on the same port at the same time. The raw data is in `docs/perf-compare/inline-discarded/`.
 
-### この変更の制約
+### Limits of this change
 
-- ポーリングの間、送信スレッドは CPU を使う。トラフィックの無いリンクは、
-  最後の送信から 200 µs 後に待機に入るので CPU を使わない。CPU 使用率の増分は
-  未測定である。
-- 測定したマシンは 4 vCPU である。「結果」の 2 vCPU のマシンでは未測定である。
-  コアが少ないとポーリングが他のスレッドと CPU を競合するので、同じ改善幅に
-  なるとは限らない。
-- 比べたのは逐次実行の RPC だけである。Pub/Sub の値は生データにあるが、
-  前後の比較はしていない。
+- While it polls, the send thread uses CPU. A link with no traffic starts waiting 200 µs after its last send, and then it uses no CPU. The extra CPU use was not measured.
+- The measured machine has 4 vCPUs. The 2 vCPU machine in Results was not measured for this change. With fewer cores the poll contends with other threads, so the same improvement is not guaranteed.
+- Only sequential RPC was compared. Pub/sub values are in the raw data. They were not compared before and after.
 
-### Router 中継の変更（効果が無く、戻した）
+### Router relay changes that had no effect and were reverted
 
-Router 中継（デコード→ルーティングテーブルの参照→再エンコード）では、次の変更を試した。
+The router relay path decodes, looks up the routing table, and encodes again. These changes were tried on that path.
 
-- `Router::Forward` のエンコード先バッファをスレッドごとに再利用する。
-- `FramedLink::SendFrame` のフレーム用バッファをスレッドごとに再利用する。
-- `POC_TRACE` の `getenv` を、メッセージごとではなく起動時の 1 回にする。
+- Reuse `Router::Forward`'s encode buffer, one buffer per thread.
+- Reuse `FramedLink::SendFrame`'s frame buffer, one buffer per thread.
+- Call `getenv` for `POC_TRACE` once at startup, not once per message.
 
-基準と試行のビルドを raw TCP で 12 回ずつ交互に測定した。同じ `configs/bench` で、
-RPC（77 B、protobuf）を本測定と同じ 5,000 回のフルカウントで実行した。サンプル数は
-短縮していない。全 72 件が `n` = 5000、`failed` = 0 である。
-生データを `docs/perf-compare/router-trial.jsonl` に置いた。
+The baseline build and the trial build were measured on raw TCP, 12 alternating runs each. The config was the same `configs/bench`. The RPC was a 77 B protobuf payload, at the same full count of 5,000 as the main measurement. The sample count was not shortened. All 72 rows have `n` = 5000 and `failed` = 0. The raw data is `docs/perf-compare/router-trial.jsonl`.
 
-| パス | 基準の p50 中央値 | 試行の p50 中央値 |
+| path | baseline p50 median | trial p50 median |
 |---|---|---|
-| 直結 | 25.6 | 29.0 |
-| Router 1 段 | 49.4 | 49.2 |
-| Router 2 段 | 70.3 | 69.7 |
+| direct | 25.6 | 29.0 |
+| 1 router | 49.4 | 49.2 |
+| 2 routers | 70.3 | 69.7 |
 
-Router を通るパスでは、差が 1 % 以下で、実行ごとの差（Router 1 段の基準で
-44.0〜85.1 µs）より小さい。直結のパスでは Router を通らないので、直結の差を
-この変更の効果とは読めない。改善を確認できなかったので、これらの変更を戻した。
-このため、Router 中継のコードに基準コミットとの差分は無い。
+On paths that pass through a router, the difference is 1% or less. That is smaller than the spread from run to run, which was 44.0 µs to 85.1 µs for the 1-router baseline. The direct path does not pass through a router, so its difference is not an effect of this change. No improvement was confirmed, so these changes were reverted. The router relay code has no difference from the baseline commit.
