@@ -1,5 +1,8 @@
 # Yoriito × uProtocol distributed in-vehicle Signal PoC
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg)](#build)
+
 This C++ PoC is a working build of the architecture proposal.
 The proposal keeps the Yoriito VSS and Signal API contract.
 It replaces the central Data Broker, Kura, with a Signal Owner per Zone ECU and a Distributed Router Network.
